@@ -1,0 +1,136 @@
+import { create } from "zustand";
+
+export type CaptionFontSize = "md" | "lg" | "xl" | "2xl";
+export type CaptionTheme = "light" | "dark" | "high-contrast";
+
+export const FONT_SIZE_ORDER: CaptionFontSize[] = ["md", "lg", "xl", "2xl"];
+
+export const FONT_SIZE_LABELS: Record<CaptionFontSize, string> = {
+  md: "Normal",
+  lg: "Large",
+  xl: "Extra Large",
+  "2xl": "Stage",
+};
+
+export const CAPTION_TEXT_CLASSES: Record<CaptionFontSize, string> = {
+  md: "text-[16px] leading-[1.65] md:text-[17px] md:leading-[1.7]",
+  lg: "text-[20px] leading-[1.55] md:text-[23px] md:leading-[1.55]",
+  xl: "text-[26px] leading-[1.45] md:text-[32px] md:leading-[1.45]",
+  "2xl": "text-[34px] leading-[1.35] md:text-[44px] md:leading-[1.35]",
+};
+
+export const CAPTION_CARET_CLASSES: Record<CaptionFontSize, string> = {
+  md: "h-[18px] w-[2px] translate-y-[3px]",
+  lg: "h-[24px] w-[2.5px] translate-y-[3px]",
+  xl: "h-[32px] w-[3px] translate-y-[4px]",
+  "2xl": "h-[42px] w-[3.5px] translate-y-[5px]",
+};
+
+const STORAGE_KEY = "stt:display";
+
+interface PersistedDisplay {
+  fontSize: CaptionFontSize;
+  theme: CaptionTheme;
+}
+
+function loadPreferences(): PersistedDisplay {
+  if (typeof window === "undefined") {
+    return { fontSize: "md", theme: "light" };
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { fontSize: "md", theme: "light" };
+    const parsed = JSON.parse(raw) as Partial<PersistedDisplay>;
+    const fontSize = FONT_SIZE_ORDER.includes(parsed.fontSize as CaptionFontSize)
+      ? (parsed.fontSize as CaptionFontSize)
+      : "md";
+    const theme =
+      parsed.theme === "light" || parsed.theme === "dark" || parsed.theme === "high-contrast"
+        ? parsed.theme
+        : "light";
+    return { fontSize, theme };
+  } catch {
+    return { fontSize: "md", theme: "light" };
+  }
+}
+
+function savePreferences(prefs: PersistedDisplay) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+interface DisplayState {
+  fontSize: CaptionFontSize;
+  theme: CaptionTheme;
+  presentationMode: boolean;
+  hydrated: boolean;
+
+  hydrate: () => void;
+  setFontSize: (fontSize: CaptionFontSize) => void;
+  increaseFontSize: () => void;
+  decreaseFontSize: () => void;
+  setTheme: (theme: CaptionTheme) => void;
+  cycleTheme: () => void;
+  setPresentationMode: (enabled: boolean) => void;
+  togglePresentationMode: () => void;
+}
+
+const THEME_ORDER: CaptionTheme[] = ["light", "dark", "high-contrast"];
+
+export const useDisplayStore = create<DisplayState>((set, get) => ({
+  fontSize: "md",
+  theme: "light",
+  presentationMode: false,
+  hydrated: false,
+
+  hydrate: () => {
+    if (get().hydrated) return;
+    const prefs = loadPreferences();
+    set({ ...prefs, hydrated: true });
+  },
+
+  setFontSize: (fontSize) => {
+    savePreferences({ fontSize, theme: get().theme });
+    set({ fontSize });
+  },
+
+  increaseFontSize: () => {
+    const idx = FONT_SIZE_ORDER.indexOf(get().fontSize);
+    const next = FONT_SIZE_ORDER[Math.min(FONT_SIZE_ORDER.length - 1, idx + 1)]!;
+    get().setFontSize(next);
+  },
+
+  decreaseFontSize: () => {
+    const idx = FONT_SIZE_ORDER.indexOf(get().fontSize);
+    const next = FONT_SIZE_ORDER[Math.max(0, idx - 1)]!;
+    get().setFontSize(next);
+  },
+
+  setTheme: (theme) => {
+    savePreferences({ fontSize: get().fontSize, theme });
+    set({ theme });
+  },
+
+  cycleTheme: () => {
+    const idx = THEME_ORDER.indexOf(get().theme);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length]!;
+    get().setTheme(next);
+  },
+
+  setPresentationMode: (presentationMode) => set({ presentationMode }),
+
+  togglePresentationMode: () => {
+    const next = !get().presentationMode;
+    // Automatically bump small text to XL when entering presentation mode for readability
+    if (next && get().fontSize === "md") {
+      savePreferences({ fontSize: "xl", theme: get().theme });
+      set({ presentationMode: true, fontSize: "xl" });
+      return;
+    }
+    set({ presentationMode: next });
+  },
+}));

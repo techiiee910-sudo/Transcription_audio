@@ -32,7 +32,8 @@ export const MicControls = memo(function MicControls({
   onClear,
   onWarm,
 }: MicControlsProps) {
-  const isConnecting = connection === "connecting" || connection === "idle";
+  const isReconnecting = connection === "reconnecting";
+  const isConnecting = !isCapturing && (connection === "connecting" || connection === "idle" || isReconnecting);
   const canInteract = !isConnecting && status !== "ended";
 
   const [justCleared, setJustCleared] = useState(false);
@@ -133,7 +134,9 @@ export const MicControls = memo(function MicControls({
               <Mic className="size-4" aria-hidden />
             )}
             {isConnecting
-              ? "Connecting…"
+              ? isReconnecting
+                ? "Reconnecting…"
+                : "Connecting…"
               : isCapturing
                 ? "Stop"
                 : status === "waiting"

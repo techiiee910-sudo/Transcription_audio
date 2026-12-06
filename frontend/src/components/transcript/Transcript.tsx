@@ -1,6 +1,8 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { useTranscriptLineIds } from "@/hooks/useTranscript";
 import { useMeetingStore } from "@/store/meetingStore";
+import { useDisplayStore } from "@/store/displayStore";
+import { cn } from "@/lib/utils";
 import { InterimTranscript } from "./InterimTranscript";
 import { TranscriptLineItem } from "./TranscriptLine";
 
@@ -39,6 +41,8 @@ function TranscriptAutoScroll({
 
 export function Transcript() {
   const lineIds = useTranscriptLineIds();
+  const presentationMode = useDisplayStore((s) => s.presentationMode);
+  const fontSize = useDisplayStore((s) => s.fontSize);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const autoFollowRef = useRef(true);
@@ -58,9 +62,17 @@ export function Transcript() {
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="scroll-fade h-full overflow-y-auto px-5 py-6 md:px-8"
+        className={cn(
+          "scroll-fade h-full overflow-y-auto",
+          presentationMode ? "px-6 py-8 md:px-14 md:py-10" : "px-5 py-6 md:px-8",
+        )}
       >
-        <div className="mx-auto max-w-3xl pb-[30vh]">
+        <div
+          className={cn(
+            "mx-auto pb-[30vh]",
+            presentationMode || fontSize === "xl" || fontSize === "2xl" ? "max-w-5xl" : "max-w-3xl",
+          )}
+        >
           {lineIds.map((id, index) => (
             <TranscriptLineItem key={id} id={id} index={index} />
           ))}

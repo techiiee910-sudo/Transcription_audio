@@ -4,6 +4,11 @@ import { WSEvent } from "@/types/websocket";
 
 const WS_URL = import.meta.env["VITE_WS_URL"] as string | undefined;
 
+const MAX_OFFLINE_AUDIO_CHUNKS = 500; // ~8 seconds at 16 ms/chunk
+const MAX_WS_BUFFERED_BYTES = 512 * 1024;
+const BASE_RECONNECT_MS = 500;
+const MAX_RECONNECT_MS = 10_000;
+
 export type MessageHandler = (message: ServerMessage) => void;
 export type StateHandler = (state: ConnectionState) => void;
 
@@ -17,49 +22,255 @@ interface TransportOptions {
   participant: Participant;
   onMessage: MessageHandler;
   onState: StateHandler;
+  onReconnect?: () => void;
 }
 
 /* ------------------------------------------------------------------ */
-/* Real backend transport                                              */
+/* Real backend transport with auto-reconnect + offline audio buffer   */
 /* ------------------------------------------------------------------ */
 
 function createRealTransport(opts: TransportOptions): Transport {
   const baseUrl = (WS_URL ?? "").replace(/\/+$/, "");
-  const socket = new WebSocket(`${baseUrl}/meetings/${opts.meetingId}`);
-  socket.binaryType = "arraybuffer";
-  opts.onState("connecting");
+  const wsEndpoint = `${baseUrl}/meetings/${opts.meetingId}`;
 
-  socket.onopen = () => {
-    opts.onState("open");
-    socket.send(
-      JSON.stringify({
-        type: WSEvent.JOIN,
-        meetingId: opts.meetingId,
-        participant: opts.participant,
-      }),
-    );
-  };
-  socket.onmessage = (event) => {
-    try {
-      opts.onMessage(JSON.parse(event.data as string) as ServerMessage);
-    } catch {
-      /* ignore malformed frames */
+  let socket: WebSocket | null = null;
+  let manuallyClosed = false;
+  let hasOpenedOnce = false;
+  let reconnectAttempt = 0;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let pendingAudio: ArrayBuffer[] = [];
+  let pendingControls: ClientMessage[] = [];
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
     }
   };
-  socket.onerror = () => opts.onState("error");
-  socket.onclose = () => opts.onState("closed");
+
+  const scheduleReconnect = () => {
+    if (manuallyClosed || reconnectTimer !== null) return;
+    opts.onState("reconnecting");
+
+    const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const delay = isOffline
+      ? 3000
+      : Math.min(
+          MAX_RECONNECT_MS,
+          Math.round(BASE_RECONNECT_MS * Math.pow(1.6, reconnectAttempt) + Math.random() * 250),
+        );
+    if (!isOffline) {
+      reconnectAttempt += 1;
+    }
+
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (manuallyClosed) return;
+    if (
+      socket &&
+      (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)
+    ) {
+      return;
+    }
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      scheduleReconnect();
+      return;
+    }
+
+    opts.onState(hasOpenedOnce ? "reconnecting" : "connecting");
+
+    const ws = new WebSocket(wsEndpoint);
+    ws.binaryType = "arraybuffer";
+    socket = ws;
+
+    ws.onopen = () => {
+      if (socket !== ws || manuallyClosed) {
+        ws.close();
+        return;
+      }
+
+      clearReconnectTimer();
+      const isReconnect = hasOpenedOnce;
+      hasOpenedOnce = true;
+      reconnectAttempt = 0;
+
+      opts.onState("open");
+
+      // 1. Always register participant in room first
+      ws.send(
+        JSON.stringify({
+          type: WSEvent.JOIN,
+          meetingId: opts.meetingId,
+          participant: opts.participant,
+        }),
+      );
+
+      // 2. Let caller restore active stream state (e.g. STATUS_CHANGED "live") before flushing audio
+      if (isReconnect) {
+        opts.onReconnect?.();
+      }
+
+      // 3. Flush non-stop control messages before buffered audio
+      const deferredWaiting: ClientMessage[] = [];
+      if (pendingControls.length > 0) {
+        const controls = pendingControls;
+        pendingControls = [];
+        for (const msg of controls) {
+          if (ws.readyState !== WebSocket.OPEN) break;
+          if (msg.type === WSEvent.STATUS_CHANGED && msg.status === "waiting") {
+            deferredWaiting.push(msg);
+          } else {
+            ws.send(JSON.stringify(msg));
+          }
+        }
+      }
+
+      // 4. Flush buffered offline audio chunks
+      if (pendingAudio.length > 0) {
+        const chunks = pendingAudio;
+        pendingAudio = [];
+        for (const chunk of chunks) {
+          if (ws.readyState !== WebSocket.OPEN) break;
+          ws.send(chunk);
+        }
+      }
+
+      // 5. Flush deferred stop/waiting status after offline audio finishes
+      for (const msg of deferredWaiting) {
+        if (ws.readyState !== WebSocket.OPEN) break;
+        ws.send(JSON.stringify(msg));
+      }
+    };
+
+    ws.onmessage = (event) => {
+      if (socket !== ws) return;
+      try {
+        opts.onMessage(JSON.parse(event.data as string) as ServerMessage);
+      } catch {
+        /* ignore malformed frames */
+      }
+    };
+
+    ws.onerror = () => {
+      if (socket !== ws || manuallyClosed) return;
+      if (!hasOpenedOnce) {
+        opts.onState("error");
+      }
+    };
+
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null;
+      if (manuallyClosed) {
+        opts.onState("closed");
+        return;
+      }
+      scheduleReconnect();
+    };
+  };
+
+  const handleOffline = () => {
+    if (manuallyClosed) return;
+    if (socket) {
+      const dead = socket;
+      socket = null;
+      dead.onopen = null;
+      dead.onmessage = null;
+      dead.onerror = null;
+      dead.onclose = null;
+      try {
+        dead.close();
+      } catch {
+        /* ignore close errors */
+      }
+    }
+    scheduleReconnect();
+  };
+
+  const handleOnline = () => {
+    if (manuallyClosed) return;
+    clearReconnectTimer();
+    reconnectAttempt = 0;
+    connect();
+  };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+  }
+
+  connect();
 
   return {
     send(message) {
-      if (socket.readyState !== WebSocket.OPEN) return;
-      if (message.type === WSEvent.AUDIO_CHUNK) {
-        socket.send(message.chunk);
+      if (manuallyClosed) return;
+
+      if (message.type === WSEvent.LEAVE) {
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify(message));
+        }
         return;
       }
-      socket.send(JSON.stringify(message));
+
+      const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+      if (socket && socket.readyState === WebSocket.OPEN && isOnline) {
+        if (message.type === WSEvent.AUDIO_CHUNK) {
+          if (socket.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
+            // Connection stalled on a silent network drop; switch to offline buffering & reconnect
+            handleOffline();
+          } else {
+            socket.send(message.chunk);
+            return;
+          }
+        } else {
+          socket.send(JSON.stringify(message));
+          return;
+        }
+      }
+
+      if (message.type === WSEvent.AUDIO_CHUNK) {
+        if (pendingAudio.length >= MAX_OFFLINE_AUDIO_CHUNKS) {
+          pendingAudio.shift();
+        }
+        pendingAudio.push(message.chunk);
+        return;
+      }
+
+      if (message.type === WSEvent.WARM_STREAM) {
+        return;
+      }
+
+      if (message.type === WSEvent.STATUS_CHANGED) {
+        pendingControls = pendingControls.filter((m) => m.type !== WSEvent.STATUS_CHANGED);
+      }
+      pendingControls.push(message);
     },
     close() {
-      socket.close();
+      manuallyClosed = true;
+      clearReconnectTimer();
+      pendingAudio = [];
+      pendingControls = [];
+      if (typeof window !== "undefined") {
+        window.removeEventListener("offline", handleOffline);
+        window.removeEventListener("online", handleOnline);
+      }
+      if (socket) {
+        const active = socket;
+        socket = null;
+        active.onopen = null;
+        active.onmessage = null;
+        active.onerror = null;
+        active.onclose = null;
+        active.close();
+      }
+      opts.onState("closed");
     },
   };
 }
@@ -79,9 +290,7 @@ const MOCK_SCRIPT = [
 
 function createMockTransport(opts: TransportOptions): Transport {
   const channel =
-    typeof BroadcastChannel !== "undefined"
-      ? new BroadcastChannel(`stt:${opts.meetingId}`)
-      : null;
+    typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(`stt:${opts.meetingId}`) : null;
 
   let participants: Participant[] = [opts.participant];
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -94,8 +303,10 @@ function createMockTransport(opts: TransportOptions): Transport {
     emit(message);
   };
 
-  channel &&
-    (channel.onmessage = (event: MessageEvent<ServerMessage | { type: "PRESENCE"; participant: Participant }>) => {
+  if (channel) {
+    channel.onmessage = (
+      event: MessageEvent<ServerMessage | { type: "PRESENCE"; participant: Participant }>,
+    ) => {
       const data = event.data;
       if ((data as { type: string }).type === "PRESENCE") {
         const p = (data as { participant: Participant }).participant;
@@ -113,7 +324,8 @@ function createMockTransport(opts: TransportOptions): Transport {
           : [...msg.participants, opts.participant];
       }
       emit(msg);
-    });
+    };
+  }
 
   setTimeout(() => {
     if (closed) return;

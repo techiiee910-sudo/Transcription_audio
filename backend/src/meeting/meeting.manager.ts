@@ -2,12 +2,25 @@ import { Meeting, Participant } from "../types/websocket.js";
 import { ActiveSession } from "./meeting.types.js";
 import { MeetingService } from "./meeting.service.js";
 
+/** Keep empty room transcripts alive for 10 minutes so Wi-Fi drops don't wipe history. */
+const EMPTY_SESSION_TTL_MS = 10 * 60 * 1000;
+
 export class MeetingManager {
   private sessions = new Map<string, ActiveSession>();
+  private cleanupTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(private meetingService: MeetingService) {}
 
+  private cancelCleanup(meetingId: string) {
+    const timer = this.cleanupTimers.get(meetingId);
+    if (timer) {
+      clearTimeout(timer);
+      this.cleanupTimers.delete(meetingId);
+    }
+  }
+
   getOrCreateSession(meetingId: string): ActiveSession {
+    this.cancelCleanup(meetingId);
     let session = this.sessions.get(meetingId);
     if (!session) {
       const meeting = this.meetingService.getMeeting(meetingId) as Meeting;
@@ -32,8 +45,15 @@ export class MeetingManager {
     if (!session) return [];
     session.participants.delete(participantId);
     if (session.participants.size === 0) {
-      // Cleanup empty session
-      this.sessions.delete(meetingId);
+      this.cancelCleanup(meetingId);
+      const timer = setTimeout(() => {
+        const current = this.sessions.get(meetingId);
+        if (current && current.participants.size === 0) {
+          this.sessions.delete(meetingId);
+        }
+        this.cleanupTimers.delete(meetingId);
+      }, EMPTY_SESSION_TTL_MS);
+      this.cleanupTimers.set(meetingId, timer);
       return [];
     }
     return Array.from(session.participants.values());

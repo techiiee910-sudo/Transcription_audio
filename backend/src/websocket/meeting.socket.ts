@@ -8,9 +8,10 @@ import { MeetingService } from "../meeting/meeting.service.js";
 import { createClient, DeepgramClient, LiveClient, LiveTranscriptionEvents } from "@deepgram/sdk";
 import { env } from "../config/env.js";
 
-const MAX_CONNECTING_AUDIO_CHUNKS = 200;
+const MAX_CONNECTING_AUDIO_CHUNKS = 500;
 const DEEPGRAM_KEEPALIVE_INTERVAL_MS = 4000;
 const PREWARM_IDLE_TIMEOUT_MS = 90_000;
+const WS_HEARTBEAT_INTERVAL_MS = 15_000;
 
 export class MeetingSocketHandler {
   private activeParticipants = new Map<WebSocket, { meetingId: string; participant: Participant }>();
@@ -44,6 +45,9 @@ export class MeetingSocketHandler {
   // Mock transcript interval references when DEEPGRAM_API_KEY is absent
   private mockIntervals = new Map<WebSocket, NodeJS.Timeout>();
 
+  // WebSocket ping/pong liveness timers to detect dropped Wi-Fi sockets promptly
+  private heartbeatTimers = new Map<WebSocket, NodeJS.Timeout>();
+
   constructor(
     private connectionManager: ConnectionManager,
     private meetingManager: MeetingManager,
@@ -53,6 +57,25 @@ export class MeetingSocketHandler {
 
   handleConnection(ws: WebSocket, _req: IncomingMessage) {
     console.log("[socket] New WebSocket connection established (Deepgram mode)");
+
+    let isAlive = true;
+    ws.on("pong", () => {
+      isAlive = true;
+    });
+
+    const heartbeat = setInterval(() => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!isAlive) {
+        console.warn("[socket] Heartbeat timeout; terminating dead socket.");
+        clearInterval(heartbeat);
+        this.heartbeatTimers.delete(ws);
+        ws.terminate();
+        return;
+      }
+      isAlive = false;
+      ws.ping();
+    }, WS_HEARTBEAT_INTERVAL_MS);
+    this.heartbeatTimers.set(ws, heartbeat);
 
     ws.on("message", (rawMessage: Buffer | ArrayBuffer | string, isBinary: boolean) => {
       // 1. Handle Binary Audio Chunks
@@ -112,9 +135,9 @@ export class MeetingSocketHandler {
           participants: roster,
         });
 
-        // Pre-warm Deepgram for the host so there is 0ms handshake delay on Start
+        // Pre-warm Deepgram for the host (or resume live immediately on reconnect)
         if (participant.isHost && this.deepgram) {
-          this.ensureDeepgramConnection(ws, meetingId, participant, false);
+          this.ensureDeepgramConnection(ws, meetingId, participant, meeting?.status === "live");
         }
         break;
       }
@@ -474,6 +497,12 @@ export class MeetingSocketHandler {
   }
 
   private handleCleanup(ws: WebSocket) {
+    const heartbeat = this.heartbeatTimers.get(ws);
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      this.heartbeatTimers.delete(ws);
+    }
+
     this.stopTranscription(ws);
 
     const info = this.activeParticipants.get(ws);

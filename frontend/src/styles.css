@@ -112,7 +112,57 @@
 }
 
 .dark {
-  /* Inherit the premium light mode */
+  --background: oklch(0.16 0.015 260);
+  --foreground: oklch(0.95 0.008 90);
+  --card: oklch(0.2 0.015 260);
+  --card-foreground: oklch(0.95 0.008 90);
+  --popover: oklch(0.2 0.015 260);
+  --popover-foreground: oklch(0.95 0.008 90);
+  --primary: oklch(0.72 0.17 45);
+  --primary-foreground: oklch(0.14 0.02 40);
+  --secondary: oklch(0.25 0.015 260);
+  --secondary-foreground: oklch(0.92 0.01 90);
+  --muted: oklch(0.24 0.015 260);
+  --muted-foreground: oklch(0.74 0.02 260);
+  --accent: oklch(0.27 0.04 295);
+  --accent-foreground: oklch(0.92 0.05 295);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.29 0.015 260);
+  --input: oklch(0.29 0.015 260);
+  --ring: oklch(0.72 0.17 45);
+  --signal: oklch(0.72 0.16 295);
+  --signal-foreground: oklch(0.99 0 0);
+  --live: oklch(0.7 0.18 45);
+  --surface: oklch(0.19 0.015 260);
+  --interim: oklch(0.8 0.12 295);
+}
+
+.high-contrast {
+  --background: oklch(0 0 0);
+  --foreground: oklch(1 0 0);
+  --card: oklch(0.08 0 0);
+  --card-foreground: oklch(1 0 0);
+  --popover: oklch(0.08 0 0);
+  --popover-foreground: oklch(1 0 0);
+  --primary: oklch(0.9 0.19 95);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.16 0 0);
+  --secondary-foreground: oklch(1 0 0);
+  --muted: oklch(0.15 0 0);
+  --muted-foreground: oklch(0.88 0 0);
+  --accent: oklch(0.22 0 0);
+  --accent-foreground: oklch(1 0 0);
+  --destructive: oklch(0.72 0.24 25);
+  --destructive-foreground: oklch(0 0 0);
+  --border: oklch(0.6 0 0);
+  --input: oklch(0.6 0 0);
+  --ring: oklch(0.9 0.19 95);
+  --signal: oklch(0.88 0.17 195);
+  --signal-foreground: oklch(0 0 0);
+  --live: oklch(0.9 0.19 95);
+  --surface: oklch(0.05 0 0);
+  --interim: oklch(0.9 0.19 95);
 }
 
 @layer base {

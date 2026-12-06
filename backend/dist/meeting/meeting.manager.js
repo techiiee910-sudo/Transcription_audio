@@ -1,10 +1,21 @@
+/** Keep empty room transcripts alive for 10 minutes so Wi-Fi drops don't wipe history. */
+const EMPTY_SESSION_TTL_MS = 10 * 60 * 1000;
 export class MeetingManager {
     meetingService;
     sessions = new Map();
+    cleanupTimers = new Map();
     constructor(meetingService) {
         this.meetingService = meetingService;
     }
+    cancelCleanup(meetingId) {
+        const timer = this.cleanupTimers.get(meetingId);
+        if (timer) {
+            clearTimeout(timer);
+            this.cleanupTimers.delete(meetingId);
+        }
+    }
     getOrCreateSession(meetingId) {
+        this.cancelCleanup(meetingId);
         let session = this.sessions.get(meetingId);
         if (!session) {
             const meeting = this.meetingService.getMeeting(meetingId);
@@ -28,8 +39,15 @@ export class MeetingManager {
             return [];
         session.participants.delete(participantId);
         if (session.participants.size === 0) {
-            // Cleanup empty session
-            this.sessions.delete(meetingId);
+            this.cancelCleanup(meetingId);
+            const timer = setTimeout(() => {
+                const current = this.sessions.get(meetingId);
+                if (current && current.participants.size === 0) {
+                    this.sessions.delete(meetingId);
+                }
+                this.cleanupTimers.delete(meetingId);
+            }, EMPTY_SESSION_TTL_MS);
+            this.cleanupTimers.set(meetingId, timer);
             return [];
         }
         return Array.from(session.participants.values());

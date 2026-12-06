@@ -1,9 +1,11 @@
+import { WebSocket } from "ws";
 import { WSEvent } from "../types/websocket.js";
 import { createClient, LiveTranscriptionEvents } from "@deepgram/sdk";
 import { env } from "../config/env.js";
-const MAX_CONNECTING_AUDIO_CHUNKS = 200;
+const MAX_CONNECTING_AUDIO_CHUNKS = 500;
 const DEEPGRAM_KEEPALIVE_INTERVAL_MS = 4000;
 const PREWARM_IDLE_TIMEOUT_MS = 90_000;
+const WS_HEARTBEAT_INTERVAL_MS = 15_000;
 export class MeetingSocketHandler {
     connectionManager;
     meetingManager;
@@ -30,6 +32,8 @@ export class MeetingSocketHandler {
     lastAudioTimestamps = new Map();
     // Mock transcript interval references when DEEPGRAM_API_KEY is absent
     mockIntervals = new Map();
+    // WebSocket ping/pong liveness timers to detect dropped Wi-Fi sockets promptly
+    heartbeatTimers = new Map();
     constructor(connectionManager, meetingManager, meetingService, transcriptProcessor) {
         this.connectionManager = connectionManager;
         this.meetingManager = meetingManager;
@@ -38,6 +42,24 @@ export class MeetingSocketHandler {
     }
     handleConnection(ws, _req) {
         console.log("[socket] New WebSocket connection established (Deepgram mode)");
+        let isAlive = true;
+        ws.on("pong", () => {
+            isAlive = true;
+        });
+        const heartbeat = setInterval(() => {
+            if (ws.readyState !== WebSocket.OPEN)
+                return;
+            if (!isAlive) {
+                console.warn("[socket] Heartbeat timeout; terminating dead socket.");
+                clearInterval(heartbeat);
+                this.heartbeatTimers.delete(ws);
+                ws.terminate();
+                return;
+            }
+            isAlive = false;
+            ws.ping();
+        }, WS_HEARTBEAT_INTERVAL_MS);
+        this.heartbeatTimers.set(ws, heartbeat);
         ws.on("message", (rawMessage, isBinary) => {
             // 1. Handle Binary Audio Chunks
             if (isBinary) {
@@ -87,9 +109,9 @@ export class MeetingSocketHandler {
                     type: WSEvent.PARTICIPANTS,
                     participants: roster,
                 });
-                // Pre-warm Deepgram for the host so there is 0ms handshake delay on Start
+                // Pre-warm Deepgram for the host (or resume live immediately on reconnect)
                 if (participant.isHost && this.deepgram) {
-                    this.ensureDeepgramConnection(ws, meetingId, participant, false);
+                    this.ensureDeepgramConnection(ws, meetingId, participant, meeting?.status === "live");
                 }
                 break;
             }
@@ -402,6 +424,11 @@ export class MeetingSocketHandler {
         }
     }
     handleCleanup(ws) {
+        const heartbeat = this.heartbeatTimers.get(ws);
+        if (heartbeat) {
+            clearInterval(heartbeat);
+            this.heartbeatTimers.delete(ws);
+        }
         this.stopTranscription(ws);
         const info = this.activeParticipants.get(ws);
         if (!info)

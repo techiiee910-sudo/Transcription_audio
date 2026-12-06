@@ -39,4 +39,4 @@ export type ServerMessage =
   | { type: typeof WSEvent.TRANSCRIPT_CLEAR }
   | { type: typeof WSEvent.ERROR; message: string };
 
-export type ConnectionState = "idle" | "connecting" | "open" | "closed" | "error";
+export type ConnectionState = "idle" | "connecting" | "open" | "reconnecting" | "closed" | "error";

@@ -18,6 +18,11 @@ export function useWebSocket(meetingId: string | null, participant: Participant 
       meetingId,
       participant,
       onState: (state) => useMeetingStore.getState().setConnection(state),
+      onReconnect: () => {
+        if (useMeetingStore.getState().isCapturing) {
+          transport.send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "live" });
+        }
+      },
       onMessage: (message) => {
         const s = useMeetingStore.getState();
         switch (message.type) {

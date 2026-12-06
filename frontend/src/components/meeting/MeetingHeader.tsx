@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { Meeting, MeetingStatus } from "@/types/meeting";
 import { MeetingStatus as MeetingStatusBadge } from "./MeetingStatus";
 import { ShareButton } from "./ShareButton";
+import { CaptionControls } from "./CaptionControls";
 import { cn } from "@/lib/utils";
 
 interface MeetingHeaderProps {
@@ -43,10 +44,7 @@ export function MeetingHeader({ meeting, status, isHost, level, isCapturing }: M
           {meeting?.name ?? "Loading conversation…"}
         </h1>
         {/* Mobile Visualizer */}
-        <div
-          className="md:hidden flex h-8 items-center gap-1.5"
-          aria-label={`Microphone level`}
-        >
+        <div className="md:hidden flex h-8 items-center gap-1.5" aria-label={`Microphone level`}>
           {Array.from({ length: 5 }).map((_, i) => {
             const multipliers = [0.45, 0.8, 1, 0.8, 0.45];
             const multiplier = multipliers[i] ?? 1;
@@ -70,6 +68,9 @@ export function MeetingHeader({ meeting, status, isHost, level, isCapturing }: M
           })}
         </div>
       </div>
+
+      {/* Caption font size, theme, and presentation controls */}
+      <CaptionControls />
 
       {/* Status pill */}
       <MeetingStatusBadge status={status} />

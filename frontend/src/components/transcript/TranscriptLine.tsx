@@ -1,5 +1,7 @@
 import { memo } from "react";
 import { useTranscriptLine, usePreviousSpeaker } from "@/hooks/useTranscript";
+import { CAPTION_TEXT_CLASSES, useDisplayStore } from "@/store/displayStore";
+import { cn } from "@/lib/utils";
 import { SpeakerLabel } from "./SpeakerLabel";
 
 /**
@@ -15,6 +17,7 @@ export const TranscriptLineItem = memo(function TranscriptLineItem({
 }) {
   const line = useTranscriptLine(id);
   const previousSpeaker = usePreviousSpeaker(index);
+  const fontSize = useDisplayStore((s) => s.fontSize);
   if (!line) return null;
 
   const showLabel = previousSpeaker !== line.speakerId;
@@ -29,7 +32,12 @@ export const TranscriptLineItem = memo(function TranscriptLineItem({
           className="mb-2"
         />
       ) : null}
-      <p className="animate-in fade-in duration-150 ease-out pl-8 pr-4 text-[16px] leading-[1.65] text-foreground/90 md:text-[17px] md:leading-[1.7] selection:bg-primary/20">
+      <p
+        className={cn(
+          "animate-in fade-in duration-150 ease-out pl-8 pr-4 text-foreground/95 selection:bg-primary/20",
+          CAPTION_TEXT_CLASSES[fontSize],
+        )}
+      >
         {line.text}
       </p>
     </article>

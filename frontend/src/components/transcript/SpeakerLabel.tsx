@@ -2,9 +2,9 @@ import { memo } from "react";
 import { cn } from "@/lib/utils";
 
 const TONES = [
-  "bg-signal/15 text-signal-foreground",
-  "bg-primary/10 text-primary",
-  "bg-live/10 text-live",
+  "bg-signal/15 text-signal",
+  "bg-primary/15 text-primary",
+  "bg-live/15 text-live",
   "bg-chart-4/20 text-foreground",
 ];
 
@@ -48,7 +48,9 @@ export const SpeakerLabel = memo(function SpeakerLabel({
       >
         {initials(name)}
       </span>
-      <span className="font-display text-[14px] font-bold tracking-tight text-foreground/90">{name}</span>
+      <span className="font-display text-[14px] font-bold tracking-tight text-foreground/90">
+        {name}
+      </span>
       {timestamp ? (
         <time
           className="font-mono text-[11px] font-medium text-muted-foreground/60 tabular-nums ml-1"

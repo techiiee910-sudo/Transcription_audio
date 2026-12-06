@@ -43,7 +43,7 @@ function CreatePage() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background">
+    <div className="flex h-dvh flex-col overflow-y-auto overscroll-none bg-background">
       {/* Top nav */}
       <nav className="flex items-center gap-3 px-6 py-4 md:px-10">
         <Link

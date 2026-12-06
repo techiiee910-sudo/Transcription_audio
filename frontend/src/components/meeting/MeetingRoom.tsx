@@ -104,7 +104,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
   return (
     <div
       className={cn(
-        "relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground selection:bg-live/30",
+        "fixed inset-0 flex h-dvh w-full flex-col overflow-hidden overscroll-none bg-background text-foreground selection:bg-live/30",
         themeClass,
       )}
     >

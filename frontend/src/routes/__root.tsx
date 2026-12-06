@@ -81,7 +81,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         name: "viewport",
         content:
-          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+          "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
       },
       { title: "LiveSpeak — Real-time Conversation Transcription" },
       {
@@ -151,6 +151,30 @@ function RootComponent() {
     if (auth === "true") {
       setIsAuthenticated(true);
     }
+
+    // Prevent pinch/gesture zoom on iOS Safari & Android Chrome
+    const preventZoom = (e: Event) => {
+      e.preventDefault();
+    };
+    const preventPinchTouch = (e: TouchEvent) => {
+      if (e.touches.length > 1) {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener("gesturestart", preventZoom, { passive: false });
+    document.addEventListener("gesturechange", preventZoom, { passive: false });
+    document.addEventListener("gestureend", preventZoom, { passive: false });
+    document.addEventListener("touchstart", preventPinchTouch, { passive: false });
+    document.addEventListener("touchmove", preventPinchTouch, { passive: false });
+
+    return () => {
+      document.removeEventListener("gesturestart", preventZoom);
+      document.removeEventListener("gesturechange", preventZoom);
+      document.removeEventListener("gestureend", preventZoom);
+      document.removeEventListener("touchstart", preventPinchTouch);
+      document.removeEventListener("touchmove", preventPinchTouch);
+    };
   }, []);
 
   const handleLogin = (e: React.FormEvent) => {

@@ -29,7 +29,7 @@ export const TranscriptLineItem = memo(function TranscriptLineItem({
           className="mb-2"
         />
       ) : null}
-      <p className="animate-in fade-in slide-in-from-bottom-1 duration-500 ease-out pl-8 pr-4 text-[16px] leading-[1.65] text-foreground/90 md:text-[17px] md:leading-[1.7] selection:bg-primary/20">
+      <p className="animate-in fade-in duration-150 ease-out pl-8 pr-4 text-[16px] leading-[1.65] text-foreground/90 md:text-[17px] md:leading-[1.7] selection:bg-primary/20">
         {line.text}
       </p>
     </article>

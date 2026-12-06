@@ -5,21 +5,42 @@ import { MeetingManager } from "../meeting/meeting.manager.js";
 import { ConnectionManager } from "./connection.manager.js";
 import { TranscriptProcessor } from "../transcription/transcript.processor.js";
 import { MeetingService } from "../meeting/meeting.service.js";
-import { createClient, LiveClient, LiveTranscriptionEvents } from "@deepgram/sdk";
+import { createClient, DeepgramClient, LiveClient, LiveTranscriptionEvents } from "@deepgram/sdk";
 import { env } from "../config/env.js";
+
+const MAX_CONNECTING_AUDIO_CHUNKS = 200;
+const DEEPGRAM_KEEPALIVE_INTERVAL_MS = 4000;
+const PREWARM_IDLE_TIMEOUT_MS = 90_000;
 
 export class MeetingSocketHandler {
   private activeParticipants = new Map<WebSocket, { meetingId: string; participant: Participant }>();
-  
+
+  private deepgram: DeepgramClient | null = env.DEEPGRAM_API_KEY
+    ? createClient(env.DEEPGRAM_API_KEY)
+    : null;
+
   // Maps WebSocket to a Deepgram LiveClient
   private deepgramClients = new Map<WebSocket, LiveClient>();
-  
-  // Buffers locked-in words until a speech pause (speech_final)
+
+  // Tracks sockets currently in active "live" capture mode (vs pre-warmed waiting mode)
+  private liveSockets = new Set<WebSocket>();
+
+  // Auto-closes unused pre-warmed streams if the host stays in waiting room too long
+  private warmIdleTimers = new Map<WebSocket, NodeJS.Timeout>();
+
+  // Buffers locked-in words until a speech pause (speech_final / UtteranceEnd)
   private speakerBuffers = new Map<WebSocket, string>();
+
+  // Tracks last broadcast interim text per socket to avoid redundant WS frames
+  private lastInterimTexts = new Map<WebSocket, string>();
 
   // Buffers audio chunks while Deepgram is connecting (readyState === 0)
   private audioChunkBuffers = new Map<WebSocket, Buffer[]>();
-  
+
+  // KeepAlive timers + last audio timestamp so silent pauses never drop Deepgram WS
+  private keepAliveIntervals = new Map<WebSocket, NodeJS.Timeout>();
+  private lastAudioTimestamps = new Map<WebSocket, number>();
+
   // Mock transcript interval references when DEEPGRAM_API_KEY is absent
   private mockIntervals = new Map<WebSocket, NodeJS.Timeout>();
 
@@ -30,7 +51,7 @@ export class MeetingSocketHandler {
     private transcriptProcessor: TranscriptProcessor
   ) {}
 
-  handleConnection(ws: WebSocket, req: IncomingMessage) {
+  handleConnection(ws: WebSocket, _req: IncomingMessage) {
     console.log("[socket] New WebSocket connection established (Deepgram mode)");
 
     ws.on("message", (rawMessage: Buffer | ArrayBuffer | string, isBinary: boolean) => {
@@ -78,20 +99,31 @@ export class MeetingSocketHandler {
         if (meeting) {
           ws.send(JSON.stringify({ type: WSEvent.MEETING_STATE, meeting }));
         }
-        
+
         // Send existing transcript history
         const history = this.meetingManager.getTranscripts(meetingId);
         if (history.length > 0) {
           ws.send(JSON.stringify({ type: WSEvent.TRANSCRIPT_HISTORY, lines: history }));
         }
-        
+
         // Broadcast participant list to room
         this.connectionManager.broadcastToRoom(meetingId, {
           type: WSEvent.PARTICIPANTS,
           participants: roster,
         });
 
-        // Remove Deepgram initialization from JOIN, do it on LIVE instead
+        // Pre-warm Deepgram for the host so there is 0ms handshake delay on Start
+        if (participant.isHost && this.deepgram) {
+          this.ensureDeepgramConnection(ws, meetingId, participant, false);
+        }
+        break;
+      }
+
+      case WSEvent.WARM_STREAM: {
+        const info = this.activeParticipants.get(ws);
+        if (info && this.deepgram) {
+          this.ensureDeepgramConnection(ws, info.meetingId, info.participant, this.liveSockets.has(ws));
+        }
         break;
       }
 
@@ -107,10 +139,11 @@ export class MeetingSocketHandler {
         const info = this.activeParticipants.get(ws);
 
         if (status === "live" && info) {
-          // User started recording. Start Deepgram now so it doesn't timeout in the waiting room.
-          this.startDeepgramTranscription(ws, meetingId, info.participant);
+          this.liveSockets.add(ws);
+          this.ensureDeepgramConnection(ws, meetingId, info.participant, true);
         } else if (status === "waiting" && info) {
-          // User paused recording. Close Deepgram.
+          // User paused recording. Flush pending transcript and close Deepgram.
+          this.liveSockets.delete(ws);
           this.stopTranscription(ws);
         }
 
@@ -146,39 +179,127 @@ export class MeetingSocketHandler {
 
   private handleAudioChunk(ws: WebSocket, chunk: Buffer | ArrayBuffer) {
     const bufferChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    
+    if (bufferChunk.byteLength === 0) return;
+    if (!this.liveSockets.has(ws)) return;
+
     const dgClient = this.deepgramClients.get(ws);
     if (!dgClient) return;
 
+    this.lastAudioTimestamps.set(ws, Date.now());
     const readyState = dgClient.getReadyState();
-    
+
     // 1 = OPEN in standard WebSockets
-    if (readyState === 1) { 
+    if (readyState === 1) {
       dgClient.send(bufferChunk as any);
     } else if (readyState === 0) {
       // 0 = CONNECTING. Buffer the chunks to prevent dropping the first second of speech.
       const chunks = this.audioChunkBuffers.get(ws) || [];
+      if (chunks.length >= MAX_CONNECTING_AUDIO_CHUNKS) {
+        chunks.shift();
+      }
       chunks.push(bufferChunk);
       this.audioChunkBuffers.set(ws, chunks);
     }
   }
 
-  private startDeepgramTranscription(ws: WebSocket, meetingId: string, participant: Participant) {
-    if (!env.DEEPGRAM_API_KEY) {
-      console.warn("DEEPGRAM_API_KEY is not set. Falling back to mock transcription.");
-      this.startMockTranscriptLoop(ws, meetingId, participant);
+  private emitInterim(ws: WebSocket, meetingId: string, participant: Participant, text: string) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (this.lastInterimTexts.get(ws) === trimmed) return;
+
+    this.lastInterimTexts.set(ws, trimmed);
+    const interimSeg = this.transcriptProcessor.formatInterim(
+      participant.id,
+      participant.name,
+      trimmed
+    );
+    this.connectionManager.broadcastToRoom(meetingId, {
+      type: WSEvent.TRANSCRIPT_INTERIM,
+      segment: interimSeg,
+    });
+  }
+
+  private flushSpeakerBuffer(ws: WebSocket, meetingId: string, participant: Participant) {
+    const buffer = (this.speakerBuffers.get(ws) || "").trim();
+    this.speakerBuffers.set(ws, "");
+    this.lastInterimTexts.delete(ws);
+
+    if (!buffer) return;
+
+    const finalLine = this.transcriptProcessor.formatFinal(
+      participant.id,
+      participant.name,
+      buffer
+    );
+    this.meetingManager.addTranscript(meetingId, finalLine);
+    this.connectionManager.broadcastToRoom(meetingId, {
+      type: WSEvent.TRANSCRIPT_FINAL,
+      line: finalLine,
+    });
+  }
+
+  private clearWarmIdleTimer(ws: WebSocket) {
+    const idleTimer = this.warmIdleTimers.get(ws);
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      this.warmIdleTimers.delete(ws);
+    }
+  }
+
+  private scheduleWarmIdleTimer(ws: WebSocket) {
+    this.clearWarmIdleTimer(ws);
+    const timer = setTimeout(() => {
+      if (!this.liveSockets.has(ws)) {
+        this.stopTranscription(ws);
+      }
+    }, PREWARM_IDLE_TIMEOUT_MS);
+    this.warmIdleTimers.set(ws, timer);
+  }
+
+  private ensureDeepgramConnection(
+    ws: WebSocket,
+    meetingId: string,
+    participant: Participant,
+    isLive: boolean
+  ) {
+    if (!this.deepgram) {
+      if (isLive && !this.mockIntervals.has(ws)) {
+        console.warn("DEEPGRAM_API_KEY is not set. Falling back to mock transcription.");
+        this.startMockTranscriptLoop(ws, meetingId, participant);
+      }
       return;
     }
 
-    console.log(`[transcription] Starting Deepgram stream for ${participant.name}`);
+    const existing = this.deepgramClients.get(ws);
+    const readyState = existing?.getReadyState();
+    // Reuse an already-open or connecting pre-warmed Deepgram socket immediately
+    if (existing && (readyState === 0 || readyState === 1)) {
+      if (isLive) {
+        this.clearWarmIdleTimer(ws);
+        console.log(`[transcription] Reusing pre-warmed Deepgram stream for ${participant.name} (state=${readyState})`);
+      } else {
+        this.scheduleWarmIdleTimer(ws);
+      }
+      return;
+    }
 
-    const deepgram = createClient(env.DEEPGRAM_API_KEY);
-    const dgConnection = deepgram.listen.live({
+    // Ensure any stale client is cleaned up before opening a fresh one
+    this.stopTranscription(ws);
+    if (isLive) {
+      this.liveSockets.add(ws);
+    }
+
+    console.log(
+      `[transcription] ${isLive ? "Starting" : "Pre-warming"} Deepgram stream for ${participant.name}`
+    );
+
+    const dgConnection = this.deepgram.listen.live({
       model: "nova-3",
       language: "en",
       smart_format: true,
+      no_delay: true,
       interim_results: true,
-      endpointing: 300,
+      endpointing: 150,
       utterance_end_ms: 1000,
       filler_words: true,
       punctuate: true,
@@ -188,10 +309,27 @@ export class MeetingSocketHandler {
     });
 
     this.deepgramClients.set(ws, dgConnection);
+    this.lastAudioTimestamps.set(ws, Date.now());
+
+    if (!isLive) {
+      this.scheduleWarmIdleTimer(ws);
+    }
+
+    const keepAliveTimer = setInterval(() => {
+      if (this.deepgramClients.get(ws) !== dgConnection) {
+        clearInterval(keepAliveTimer);
+        return;
+      }
+      const lastAudio = this.lastAudioTimestamps.get(ws) ?? 0;
+      if (dgConnection.getReadyState() === 1 && Date.now() - lastAudio >= 3500) {
+        dgConnection.keepAlive();
+      }
+    }, DEEPGRAM_KEEPALIVE_INTERVAL_MS);
+    this.keepAliveIntervals.set(ws, keepAliveTimer);
 
     dgConnection.on(LiveTranscriptionEvents.Open, () => {
       console.log(`[transcription] Deepgram connection opened for ${participant.name}`);
-      
+
       // Flush any audio chunks we buffered while connecting
       const chunks = this.audioChunkBuffers.get(ws) || [];
       if (chunks.length > 0) {
@@ -204,81 +342,39 @@ export class MeetingSocketHandler {
     });
 
     dgConnection.on(LiveTranscriptionEvents.Transcript, (data) => {
+      // Ignore late events if this stream was already stopped/replaced
+      if (this.deepgramClients.get(ws) !== dgConnection) return;
+
       const transcript = data.channel.alternatives[0]?.transcript || "";
       let buffer = this.speakerBuffers.get(ws) || "";
 
       // Ignore completely empty heartbeat packets
       if (!transcript && !data.speech_final) return;
 
-      if (data.is_final) {
+      if (data.is_final || data.speech_final) {
         // Words are locked in by Deepgram. Append them to our running sentence.
         if (transcript) {
           buffer = buffer ? `${buffer} ${transcript}` : transcript;
+          this.speakerBuffers.set(ws, buffer);
         }
 
         if (data.speech_final) {
           // The speaker paused. Finalize the full stitched sentence.
-          if (buffer.trim()) {
-            const finalLine = this.transcriptProcessor.formatFinal(
-              participant.id,
-              participant.name,
-              buffer
-            );
-            this.meetingManager.addTranscript(meetingId, finalLine);
-            this.connectionManager.broadcastToRoom(meetingId, {
-              type: WSEvent.TRANSCRIPT_FINAL,
-              line: finalLine,
-            });
-          }
-          // Reset buffer for the next sentence
-          this.speakerBuffers.set(ws, "");
+          this.flushSpeakerBuffer(ws, meetingId, participant);
         } else {
           // Sentence is still ongoing, update the UI with the locked words
-          this.speakerBuffers.set(ws, buffer);
-          if (buffer.trim()) {
-            const interimSeg = this.transcriptProcessor.formatInterim(
-              participant.id,
-              participant.name,
-              buffer
-            );
-            this.connectionManager.broadcastToRoom(meetingId, {
-              type: WSEvent.TRANSCRIPT_INTERIM,
-              segment: interimSeg,
-            });
-          }
+          this.emitInterim(ws, meetingId, participant, buffer);
         }
       } else {
         // Interim guess for the current words. Stitch it with our locked words for the UI.
         const currentGuess = buffer ? `${buffer} ${transcript}` : transcript;
-        if (currentGuess.trim()) {
-          const interimSeg = this.transcriptProcessor.formatInterim(
-            participant.id,
-            participant.name,
-            currentGuess
-          );
-          this.connectionManager.broadcastToRoom(meetingId, {
-            type: WSEvent.TRANSCRIPT_INTERIM,
-            segment: interimSeg,
-          });
-        }
+        this.emitInterim(ws, meetingId, participant, currentGuess);
       }
     });
 
     dgConnection.on(LiveTranscriptionEvents.UtteranceEnd, () => {
-      const buffer = this.speakerBuffers.get(ws) || "";
-      if (buffer.trim()) {
-        const finalLine = this.transcriptProcessor.formatFinal(
-          participant.id,
-          participant.name,
-          buffer
-        );
-        this.meetingManager.addTranscript(meetingId, finalLine);
-        this.connectionManager.broadcastToRoom(meetingId, {
-          type: WSEvent.TRANSCRIPT_FINAL,
-          line: finalLine,
-        });
-        this.speakerBuffers.set(ws, "");
-      }
+      if (this.deepgramClients.get(ws) !== dgConnection) return;
+      this.flushSpeakerBuffer(ws, meetingId, participant);
     });
 
     dgConnection.on(LiveTranscriptionEvents.Error, (err) => {
@@ -287,6 +383,15 @@ export class MeetingSocketHandler {
 
     dgConnection.on(LiveTranscriptionEvents.Close, () => {
       console.log(`[transcription] Deepgram connection closed for ${participant.name}`);
+      if (this.deepgramClients.get(ws) === dgConnection) {
+        this.deepgramClients.delete(ws);
+        this.clearWarmIdleTimer(ws);
+        const timer = this.keepAliveIntervals.get(ws);
+        if (timer) {
+          clearInterval(timer);
+          this.keepAliveIntervals.delete(ws);
+        }
+      }
     });
   }
 
@@ -330,11 +435,34 @@ export class MeetingSocketHandler {
   }
 
   private stopTranscription(ws: WebSocket) {
+    this.clearWarmIdleTimer(ws);
+    this.liveSockets.delete(ws);
+
+    const info = this.activeParticipants.get(ws);
+    if (info) {
+      this.flushSpeakerBuffer(ws, info.meetingId, info.participant);
+    }
+
+    const keepAliveTimer = this.keepAliveIntervals.get(ws);
+    if (keepAliveTimer) {
+      clearInterval(keepAliveTimer);
+      this.keepAliveIntervals.delete(ws);
+    }
+    this.lastAudioTimestamps.delete(ws);
+
     const dgClient = this.deepgramClients.get(ws);
     if (dgClient) {
-      dgClient.finish();
+      try {
+        if (dgClient.getReadyState() === 1) {
+          dgClient.finalize();
+        }
+        dgClient.requestClose();
+      } catch {
+        /* ignore close errors */
+      }
       this.deepgramClients.delete(ws);
       this.speakerBuffers.delete(ws);
+      this.lastInterimTexts.delete(ws);
       this.audioChunkBuffers.delete(ws);
     }
 
@@ -360,7 +488,7 @@ export class MeetingSocketHandler {
 
     // Update meeting roster
     const roster = this.meetingManager.removeParticipant(meetingId, participant.id);
-    
+
     // Broadcast updated participant roster
     this.connectionManager.broadcastToRoom(meetingId, {
       type: WSEvent.PARTICIPANTS,

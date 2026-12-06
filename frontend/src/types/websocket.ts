@@ -7,6 +7,7 @@ export const WSEvent = {
   MEETING_STATE: "MEETING_STATE",
   PARTICIPANTS: "PARTICIPANTS",
   STATUS_CHANGED: "STATUS_CHANGED",
+  WARM_STREAM: "WARM_STREAM",
   AUDIO_CHUNK: "AUDIO_CHUNK",
   TRANSCRIPT_INTERIM: "TRANSCRIPT_INTERIM",
   TRANSCRIPT_FINAL: "TRANSCRIPT_FINAL",
@@ -21,6 +22,7 @@ export type ClientMessage =
   | { type: typeof WSEvent.JOIN; meetingId: string; participant: Participant }
   | { type: typeof WSEvent.LEAVE; meetingId: string; participantId: string }
   | { type: typeof WSEvent.STATUS_CHANGED; meetingId: string; status: MeetingStatus }
+  | { type: typeof WSEvent.WARM_STREAM; meetingId: string }
   | { type: typeof WSEvent.AUDIO_CHUNK; meetingId: string; chunk: ArrayBuffer; sampleRate: number }
   | { type: typeof WSEvent.TRANSCRIPT_INTERIM; meetingId: string; segment: InterimSegment }
   | { type: typeof WSEvent.TRANSCRIPT_FINAL; meetingId: string; line: TranscriptLine }

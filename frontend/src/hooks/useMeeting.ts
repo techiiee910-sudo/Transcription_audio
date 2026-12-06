@@ -66,25 +66,70 @@ export function useMeeting(meetingId: string) {
 
   const { send } = useWebSocket(participant ? meetingId : null, participant);
 
+  const isLiveRef = useRef(false);
+  const pendingChunksRef = useRef<Array<{ chunk: ArrayBuffer; sampleRate: number }>>([]);
 
-  const { start: startMic, stop: stopMic, level, error: micError } = useAudioCapture({
-    onChunk: (chunk, sampleRate) =>
-      send({ type: WSEvent.AUDIO_CHUNK, meetingId, chunk, sampleRate }),
+  const {
+    start: startMic,
+    stop: stopMic,
+    level,
+    error: micError,
+  } = useAudioCapture({
+    onChunk: (chunk, sampleRate) => {
+      if (!isLiveRef.current) {
+        if (pendingChunksRef.current.length < 50) {
+          pendingChunksRef.current.push({ chunk, sampleRate });
+        }
+        return;
+      }
+      send({ type: WSEvent.AUDIO_CHUNK, meetingId, chunk, sampleRate });
+    },
   });
 
+  const warmStream = useCallback(() => {
+    send({ type: WSEvent.WARM_STREAM, meetingId });
+  }, [meetingId, send]);
+
   const startConversation = useCallback(async () => {
+    pendingChunksRef.current = [];
+    // Pre-warm Deepgram in parallel while getUserMedia + AudioWorklet initialize
+    send({ type: WSEvent.WARM_STREAM, meetingId });
     const success = await startMic();
-    if (!success) return;
-    
-    useMeetingStore.getState().setCapturing(true);
+    if (!success) {
+      pendingChunksRef.current = [];
+      return;
+    }
+
+    isLiveRef.current = true;
+    const store = useMeetingStore.getState();
+    store.setCapturing(true);
+    store.setStatus("live");
     send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "live" });
+
+    if (pendingChunksRef.current.length > 0) {
+      for (const item of pendingChunksRef.current) {
+        send({
+          type: WSEvent.AUDIO_CHUNK,
+          meetingId,
+          chunk: item.chunk,
+          sampleRate: item.sampleRate,
+        });
+      }
+      pendingChunksRef.current = [];
+    }
   }, [meetingId, send, startMic]);
 
   const stopConversation = useCallback(() => {
+    isLiveRef.current = false;
+    pendingChunksRef.current = [];
     stopMic();
-    useMeetingStore.getState().setCapturing(false);
+    const store = useMeetingStore.getState();
+    store.setCapturing(false);
+    if (participant) {
+      store.clearInterim(participant.id);
+    }
     send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "waiting" });
-  }, [meetingId, send, stopMic]);
+  }, [meetingId, participant, send, stopMic]);
 
   const clearConversation = useCallback(() => {
     useMeetingStore.getState().clearTranscript();
@@ -112,6 +157,7 @@ export function useMeeting(meetingId: string) {
     startConversation,
     stopConversation,
     clearConversation,
+    warmStream,
   };
 }
 

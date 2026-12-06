@@ -29,6 +29,9 @@ export function useWebSocket(meetingId: string | null, participant: Participant 
             break;
           case WSEvent.STATUS_CHANGED:
             s.setStatus(message.status);
+            if (message.status !== "live") {
+              s.clearAllInterim();
+            }
             break;
           case WSEvent.TRANSCRIPT_INTERIM:
             s.setInterim(message.segment);

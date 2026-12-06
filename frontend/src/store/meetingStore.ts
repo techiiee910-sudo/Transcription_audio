@@ -25,6 +25,7 @@ interface MeetingState {
   addFinal: (line: TranscriptLine) => void;
   setInterim: (segment: InterimSegment) => void;
   clearInterim: (speakerId: string) => void;
+  clearAllInterim: () => void;
   setTranscriptHistory: (lines: TranscriptLine[]) => void;
   clearTranscript: () => void;
   reset: () => void;
@@ -64,9 +65,11 @@ export const useMeetingStore = create<MeetingState>((set) => ({
     set((s) => ({ interim: { ...s.interim, [segment.speakerId]: segment } })),
   clearInterim: (speakerId) =>
     set((s) => {
+      if (!s.interim[speakerId]) return {};
       const { [speakerId]: _drop, ...interim } = s.interim;
       return { interim };
     }),
+  clearAllInterim: () => set((s) => (Object.keys(s.interim).length > 0 ? { interim: {} } : {})),
   setTranscriptHistory: (lines) =>
     set((s) => {
       const newLines = { ...s.lines };

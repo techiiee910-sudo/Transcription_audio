@@ -48,15 +48,13 @@ export function MeetingHeader({ meeting, status, isHost, level, isCapturing }: M
           aria-label={`Microphone level`}
         >
           {Array.from({ length: 5 }).map((_, i) => {
-            const multipliers = [0.4, 0.8, 1, 0.8, 0.4];
+            const multipliers = [0.45, 0.8, 1, 0.8, 0.45];
             const multiplier = multipliers[i] ?? 1;
             const isActive = isCapturing && level > 0.01;
-            
-            const jitter = isActive ? Math.random() * 0.2 : 0;
             const normalizedLevel = isActive ? Math.max(0.2, level * 1.8) : 0;
-            
+
             const height = isActive
-              ? Math.max(15, Math.min(100, (normalizedLevel + jitter) * multiplier * 100))
+              ? Math.max(15, Math.min(100, normalizedLevel * multiplier * 100))
               : 15;
 
             return (
@@ -64,7 +62,7 @@ export function MeetingHeader({ meeting, status, isHost, level, isCapturing }: M
                 key={i}
                 style={{ height: `${height}%` }}
                 className={cn(
-                  "w-2 rounded-full",
+                  "w-2 rounded-full transition-[height] duration-75 ease-out",
                   isActive ? "bg-signal" : "bg-border/50",
                 )}
               />

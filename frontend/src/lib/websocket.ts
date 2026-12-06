@@ -24,7 +24,8 @@ interface TransportOptions {
 /* ------------------------------------------------------------------ */
 
 function createRealTransport(opts: TransportOptions): Transport {
-  const socket = new WebSocket(`${WS_URL}/meetings/${opts.meetingId}`);
+  const baseUrl = (WS_URL ?? "").replace(/\/+$/, "");
+  const socket = new WebSocket(`${baseUrl}/meetings/${opts.meetingId}`);
   socket.binaryType = "arraybuffer";
   opts.onState("connecting");
 

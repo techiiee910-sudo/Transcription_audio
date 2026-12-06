@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { MeetingHeader } from "./MeetingHeader";
 import { MicControls } from "./MicControls";
 import { WaitingScreen } from "./WaitingScreen";
@@ -6,7 +5,6 @@ import { Transcript } from "@/components/transcript/Transcript";
 import { ParticipantList } from "@/components/participants/ParticipantList";
 import { Loading } from "@/components/ui/Loading";
 import { useMeeting } from "@/hooks/useMeeting";
-import { useMeetingStore } from "@/store/meetingStore";
 
 interface MeetingRoomProps {
   meetingId: string;
@@ -31,11 +29,8 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
     startConversation,
     stopConversation,
     clearConversation,
+    warmStream,
   } = useMeeting(meetingId);
-
-  // Derive speaking IDs from interim segments (present in store)
-  const interim = useMeetingStore((s) => s.interim);
-  const interimKeys = useMemo(() => Object.keys(interim), [interim]);
 
   if (loading) {
     return (
@@ -88,10 +83,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Sidebar — hidden on mobile */}
           <aside className="hidden w-56 shrink-0 flex-col border-r border-border/50 bg-card/40 backdrop-blur-md lg:flex xl:w-64">
-            <ParticipantList
-              participants={participants}
-              speakingIds={interimKeys}
-            />
+            <ParticipantList participants={participants} />
           </aside>
 
           {/* Main content area */}
@@ -115,6 +107,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
           onStart={startConversation}
           onStop={stopConversation}
           onClear={clearConversation}
+          onWarm={warmStream}
         />
       </div>
     </div>

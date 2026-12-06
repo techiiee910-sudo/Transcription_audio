@@ -13,6 +13,7 @@ interface MicControlsProps {
   onStart: () => void;
   onStop: () => void;
   onClear: () => void;
+  onWarm?: () => void;
 }
 
 /**
@@ -29,6 +30,7 @@ export const MicControls = memo(function MicControls({
   onStart,
   onStop,
   onClear,
+  onWarm,
 }: MicControlsProps) {
   const isConnecting = connection === "connecting" || connection === "idle";
   const canInteract = !isConnecting && status !== "ended";
@@ -81,15 +83,13 @@ export const MicControls = memo(function MicControls({
           aria-valuenow={Math.round(level * 100)}
         >
           {Array.from({ length: 5 }).map((_, i) => {
-            const multipliers = [0.4, 0.8, 1, 0.8, 0.4];
+            const multipliers = [0.45, 0.8, 1, 0.8, 0.45];
             const multiplier = multipliers[i] ?? 1;
             const isActive = isCapturing && level > 0.01;
-            
-            const jitter = isActive ? Math.random() * 0.2 : 0;
             const normalizedLevel = isActive ? Math.max(0.2, level * 1.8) : 0;
-            
+
             const height = isActive
-              ? Math.max(15, Math.min(100, (normalizedLevel + jitter) * multiplier * 100))
+              ? Math.max(15, Math.min(100, normalizedLevel * multiplier * 100))
               : 15;
 
             return (
@@ -97,7 +97,7 @@ export const MicControls = memo(function MicControls({
                 key={i}
                 style={{ height: `${height}%` }}
                 className={cn(
-                  "w-2 rounded-full",
+                  "w-2 rounded-full transition-[height] duration-75 ease-out",
                   isActive ? "bg-signal" : "bg-border",
                 )}
               />
@@ -110,6 +110,9 @@ export const MicControls = memo(function MicControls({
           <button
             id="mic-toggle-btn"
             onClick={isCapturing ? onStop : onStart}
+            onMouseEnter={!isCapturing && canInteract ? onWarm : undefined}
+            onPointerDown={!isCapturing && canInteract ? onWarm : undefined}
+            onFocus={!isCapturing && canInteract ? onWarm : undefined}
             disabled={!canInteract}
             aria-label={isCapturing ? "Stop recording" : "Start conversation"}
             className={cn(

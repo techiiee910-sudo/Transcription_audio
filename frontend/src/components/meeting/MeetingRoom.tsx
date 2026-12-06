@@ -3,6 +3,7 @@ import { Mic, Square } from "lucide-react";
 import { MeetingHeader } from "./MeetingHeader";
 import { MeetingStatus as MeetingStatusBadge } from "./MeetingStatus";
 import { CaptionControls } from "./CaptionControls";
+import { ShareButton } from "./ShareButton";
 import { MicControls } from "./MicControls";
 import { WaitingScreen } from "./WaitingScreen";
 import { Transcript } from "@/components/transcript/Transcript";
@@ -66,7 +67,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
 
   if (loading) {
     return (
-      <div className={cn("flex h-screen flex-col bg-background text-foreground", themeClass)}>
+      <div className={cn("flex h-dvh flex-col bg-background text-foreground", themeClass)}>
         <Loading label="Loading conversation…" />
       </div>
     );
@@ -76,7 +77,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
     return (
       <div
         className={cn(
-          "flex h-screen flex-col items-center justify-center gap-4 bg-background px-4 text-center text-foreground",
+          "flex h-dvh flex-col items-center justify-center gap-4 bg-background px-4 text-center text-foreground",
           themeClass,
         )}
       >
@@ -103,23 +104,25 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
   return (
     <div
       className={cn(
-        "relative flex h-screen flex-col overflow-hidden bg-background text-foreground selection:bg-live/30",
+        "relative flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground selection:bg-live/30",
         themeClass,
       )}
     >
-      {/* Subtle ambient glows (hidden in high-contrast mode for pure black/white clarity) */}
+      {/* Studio atmospheric backdrop (hidden in high-contrast mode for pure black/white clarity) */}
       {theme !== "high-contrast" && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -left-[10%] -top-[20%] h-[50%] w-[50%] rounded-full bg-signal/10 blur-[120px]" />
-          <div className="absolute -right-[10%] bottom-[0%] h-[40%] w-[40%] rounded-full bg-live/10 blur-[100px]" />
+          <div className="studio-grid absolute inset-0 opacity-45 [mask-image:radial-gradient(ellipse_at_top,black_15%,transparent_75%)]" />
+          <div className="absolute -left-[12%] -top-[24%] h-[55%] w-[55%] rounded-full bg-signal/12 blur-[130px]" />
+          <div className="absolute -right-[10%] top-[10%] h-[42%] w-[42%] rounded-full bg-primary/8 blur-[120px]" />
+          <div className="absolute left-[25%] -bottom-[20%] h-[40%] w-[50%] rounded-full bg-live/8 blur-[130px]" />
         </div>
       )}
 
       <div className="relative z-10 flex h-full flex-col">
-        {/* Header (compact floating bar in Presentation Mode) */}
+        {/* Header (compact responsive bar in Presentation Mode) */}
         {presentationMode ? (
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-card/90 px-4 py-2.5 backdrop-blur-md md:px-6">
-            <div className="flex min-w-0 items-center gap-2.5">
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-card/90 px-3.5 py-2.5 backdrop-blur-md md:flex-nowrap md:gap-3 md:px-6">
+            <div className="flex min-w-0 items-center gap-2">
               <MeetingStatusBadge status={status} />
               <span className="hidden truncate font-display text-sm font-semibold text-foreground sm:block">
                 {meeting?.name ?? "Live Captions"}
@@ -133,7 +136,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
                   onFocus={!isCapturing && canToggleMic ? warmStream : undefined}
                   disabled={!canToggleMic}
                   className={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors",
+                    "inline-flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 disabled:pointer-events-none disabled:opacity-50",
                     isCapturing
                       ? "border border-live/40 bg-live/15 text-live hover:bg-live/25"
@@ -153,8 +156,11 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
                   )}
                 </button>
               )}
+              {meeting && isHost && (
+                <ShareButton meetingId={meeting.id} compactOnMobile className="h-8 shrink-0" />
+              )}
             </div>
-            <CaptionControls showFullscreen />
+            <CaptionControls showFullscreen className="w-full justify-between md:w-auto" />
           </header>
         ) : (
           <MeetingHeader
@@ -188,7 +194,7 @@ export function MeetingRoom({ meetingId }: MeetingRoomProps) {
         <div className="flex min-h-0 flex-1 overflow-hidden">
           {/* Sidebar — hidden on mobile and in Presentation Mode */}
           {!presentationMode && (
-            <aside className="hidden w-56 shrink-0 flex-col border-r border-border/50 bg-card/40 backdrop-blur-md lg:flex xl:w-64">
+            <aside className="hidden w-60 shrink-0 flex-col border-r border-border/70 bg-card/55 backdrop-blur-xl lg:flex xl:w-68">
               <ParticipantList participants={participants} />
             </aside>
           )}

@@ -8,7 +8,7 @@ export const FONT_SIZE_ORDER: CaptionFontSize[] = ["md", "lg", "xl", "2xl"];
 export const FONT_SIZE_LABELS: Record<CaptionFontSize, string> = {
   md: "Normal",
   lg: "Large",
-  xl: "Extra Large",
+  xl: "XL",
   "2xl": "Stage",
 };
 
@@ -65,6 +65,7 @@ function savePreferences(prefs: PersistedDisplay) {
 
 interface DisplayState {
   fontSize: CaptionFontSize;
+  fontSizeBeforePresent: CaptionFontSize | null;
   theme: CaptionTheme;
   presentationMode: boolean;
   hydrated: boolean;
@@ -83,6 +84,7 @@ const THEME_ORDER: CaptionTheme[] = ["light", "dark", "high-contrast"];
 
 export const useDisplayStore = create<DisplayState>((set, get) => ({
   fontSize: "md",
+  fontSizeBeforePresent: null,
   theme: "light",
   presentationMode: false,
   hydrated: false,
@@ -94,7 +96,10 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
   },
 
   setFontSize: (fontSize) => {
-    savePreferences({ fontSize, theme: get().theme });
+    // Only persist to normal preferences when not temporarily overriding in Presentation Mode
+    if (!get().presentationMode) {
+      savePreferences({ fontSize, theme: get().theme });
+    }
     set({ fontSize });
   },
 
@@ -111,7 +116,8 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
   },
 
   setTheme: (theme) => {
-    savePreferences({ fontSize: get().fontSize, theme });
+    const normalFont = get().fontSizeBeforePresent ?? get().fontSize;
+    savePreferences({ fontSize: normalFont, theme });
     set({ theme });
   },
 
@@ -121,16 +127,26 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
     get().setTheme(next);
   },
 
-  setPresentationMode: (presentationMode) => set({ presentationMode }),
+  setPresentationMode: (enabled) => {
+    if (enabled === get().presentationMode) return;
+    if (enabled) {
+      const current = get().fontSize;
+      set({
+        presentationMode: true,
+        fontSizeBeforePresent: current,
+        fontSize: current === "md" ? "xl" : current,
+      });
+    } else {
+      const restore = get().fontSizeBeforePresent;
+      set({
+        presentationMode: false,
+        fontSizeBeforePresent: null,
+        ...(restore ? { fontSize: restore } : {}),
+      });
+    }
+  },
 
   togglePresentationMode: () => {
-    const next = !get().presentationMode;
-    // Automatically bump small text to XL when entering presentation mode for readability
-    if (next && get().fontSize === "md") {
-      savePreferences({ fontSize: "xl", theme: get().theme });
-      set({ presentationMode: true, fontSize: "xl" });
-      return;
-    }
-    set({ presentationMode: next });
+    get().setPresentationMode(!get().presentationMode);
   },
 }));

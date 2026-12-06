@@ -85,6 +85,11 @@ export function Transcript() {
           autoFollowRef={autoFollowRef}
         />
       </div>
+      {/* Soft gradient veil so scrolling lines glide behind the floating control dock */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-background via-background/70 to-transparent"
+        aria-hidden
+      />
     </div>
   );
 }

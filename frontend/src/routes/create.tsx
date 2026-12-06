@@ -43,7 +43,7 @@ function CreatePage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-dvh flex-col bg-background">
       {/* Top nav */}
       <nav className="flex items-center gap-3 px-6 py-4 md:px-10">
         <Link
@@ -59,9 +59,7 @@ function CreatePage() {
           <span className="flex size-7 items-center justify-center rounded-lg bg-signal text-white">
             <AudioLines className="size-3.5" aria-hidden />
           </span>
-          <span className="font-display text-sm font-semibold text-foreground">
-            LiveSpeak
-          </span>
+          <span className="font-display text-sm font-semibold text-foreground">LiveSpeak</span>
         </div>
       </nav>
 
@@ -77,23 +75,15 @@ function CreatePage() {
               New conversation
             </h1>
             <p className="text-sm text-muted-foreground">
-              Give your session a name, then share the link with anyone you want
-              to listen in.
+              Give your session a name, then share the link with anyone you want to listen in.
             </p>
           </div>
 
           {/* Form */}
-          <form
-            id="create-conversation-form"
-            onSubmit={handleSubmit}
-            className="space-y-5"
-          >
+          <form id="create-conversation-form" onSubmit={handleSubmit} className="space-y-5">
             {/* Conversation name */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="conversation-name"
-                className="text-sm font-medium text-foreground"
-              >
+              <label htmlFor="conversation-name" className="text-sm font-medium text-foreground">
                 Conversation name
                 <span className="ml-1 text-muted-foreground">(optional)</span>
               </label>
@@ -105,16 +95,13 @@ function CreatePage() {
                 placeholder="e.g. Team standup, Interview…"
                 maxLength={80}
                 autoFocus
-                className="w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-signal/60 focus:ring-2 focus:ring-signal/20"
+                className="w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-signal/60 focus:ring-2 focus:ring-signal/20"
               />
             </div>
 
             {/* Your name */}
             <div className="space-y-1.5">
-              <label
-                htmlFor="host-name"
-                className="text-sm font-medium text-foreground"
-              >
+              <label htmlFor="host-name" className="text-sm font-medium text-foreground">
                 Your name
                 <span className="ml-1 text-muted-foreground">(optional)</span>
               </label>
@@ -125,7 +112,7 @@ function CreatePage() {
                 onChange={(e) => setHostName(e.target.value)}
                 placeholder="e.g. Alex"
                 maxLength={40}
-                className="w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-signal/60 focus:ring-2 focus:ring-signal/20"
+                className="w-full rounded-lg border border-input bg-background px-3.5 py-2.5 text-base sm:text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition-colors focus:border-signal/60 focus:ring-2 focus:ring-signal/20"
               />
               <p className="text-xs text-muted-foreground">
                 Shown as the speaker label on your transcript lines.
@@ -134,7 +121,10 @@ function CreatePage() {
 
             {/* Error */}
             {error && (
-              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <p
+                role="alert"
+                className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              >
                 {error}
               </p>
             )}

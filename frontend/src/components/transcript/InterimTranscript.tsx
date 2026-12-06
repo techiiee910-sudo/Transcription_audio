@@ -39,22 +39,25 @@ export const InterimTranscript = memo(function InterimTranscript() {
   return (
     <div className="space-y-3 pt-5" aria-live="polite" aria-atomic="false">
       {segments.map((segment) => (
-        <article key={segment.speakerId}>
+        <article
+          key={segment.speakerId}
+          className="rounded-2xl border border-live/20 bg-live/[0.045] px-4 py-3.5 shadow-xs backdrop-blur-xs transition-colors"
+        >
           <SpeakerLabel
             speakerId={segment.speakerId}
             name={segment.speakerName}
-            className="mb-1.5 opacity-70"
+            className="mb-2 opacity-85"
           />
           <p
             className={cn(
-              "pl-8 font-medium text-[var(--interim)] selection:bg-live/20",
+              "ml-3.5 border-l-2 border-live/60 pl-4 font-medium text-[var(--interim)] selection:bg-live/20",
               CAPTION_TEXT_CLASSES[fontSize],
             )}
           >
             {segment.text}
             <span
               className={cn(
-                "animate-caret ml-1 inline-block bg-live rounded-full",
+                "animate-caret ml-1.5 inline-block rounded-full bg-live",
                 CAPTION_CARET_CLASSES[fontSize],
               )}
             />

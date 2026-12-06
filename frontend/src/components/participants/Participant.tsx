@@ -11,21 +11,26 @@ export const ParticipantItem = memo(function ParticipantItem({
   speaking?: boolean;
 }) {
   return (
-    <li className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors hover:bg-secondary">
+    <li
+      className={cn(
+        "flex items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors",
+        speaking ? "bg-accent/70" : "hover:bg-secondary/80",
+      )}
+    >
       <span
         className={cn(
-          "relative flex size-7 items-center justify-center rounded-md text-[11px] font-semibold",
+          "relative flex size-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold ring-1 ring-black/5 dark:ring-white/10",
           speakerTone(participant.id),
         )}
       >
         {initials(participant.name)}
         {speaking ? (
-          <span className="animate-pulse-live absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-signal ring-2 ring-card" />
+          <span className="animate-pulse-live absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-live ring-2 ring-card" />
         ) : null}
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm">{participant.name}</span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{participant.name}</span>
       {participant.isHost ? (
-        <span className="rounded border border-border px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+        <span className="rounded-md border border-border/80 bg-background/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
           Host
         </span>
       ) : null}

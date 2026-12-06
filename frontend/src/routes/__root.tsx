@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { AudioLines } from "lucide-react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -77,12 +78,22 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+      },
       { title: "LiveSpeak — Real-time Conversation Transcription" },
-      { name: "description", content: "Share a link, speak, and watch your words appear live for everyone in the room." },
+      {
+        name: "description",
+        content: "Share a link, speak, and watch your words appear live for everyone in the room.",
+      },
       { name: "author", content: "LiveSpeak" },
       { property: "og:title", content: "LiveSpeak" },
-      { property: "og:description", content: "Real-time conversation transcription for everyone in the room." },
+      {
+        property: "og:description",
+        content: "Real-time conversation transcription for everyone in the room.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
@@ -100,7 +111,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=JetBrains+Mono:wght@400;500&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap",
       },
       { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
     ],
@@ -159,41 +170,76 @@ function RootComponent() {
 
   if (!isAuthenticated && !isSharedLink) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="text-center">
-            <h1 className="text-2xl font-bold text-foreground">Login</h1>
-            <p className="mt-2 text-sm text-muted-foreground">Enter your credentials to continue</p>
+      <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-background px-4 py-10">
+        {/* Studio atmospheric backdrop */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="studio-grid absolute inset-0 opacity-45 [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_75%)]" />
+          <div className="absolute -left-[15%] -top-[20%] h-[55%] w-[55%] rounded-full bg-signal/12 blur-[130px]" />
+          <div className="absolute -right-[15%] -bottom-[20%] h-[50%] w-[50%] rounded-full bg-live/10 blur-[130px]" />
+        </div>
+
+        <div className="panel relative z-10 w-full max-w-sm border-border/80 bg-card/90 p-7 shadow-lift ring-1 ring-inset ring-white/50 backdrop-blur-xl sm:p-8">
+          <div className="mb-7 flex flex-col items-center text-center">
+            <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-signal to-signal/80 text-signal-foreground shadow-md shadow-signal/25 ring-1 ring-white/20">
+              <AudioLines className="size-6" aria-hidden />
+            </div>
+            <span className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-signal/20 bg-signal/8 px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-widest text-signal uppercase">
+              LiveSpeak Studio
+            </span>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+              Welcome back
+            </h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Sign in to start and share live transcriptions
+            </p>
           </div>
+
           <form onSubmit={handleLogin} className="space-y-4">
-            <div className="space-y-2">
-              <label htmlFor="email" className="text-sm font-medium leading-none text-foreground">Email</label>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="email"
+                className="text-xs font-semibold tracking-wide text-foreground uppercase"
+              >
+                Email
+              </label>
               <input
                 id="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                placeholder="Enter your email"
+                className="flex h-11 w-full rounded-xl border border-input bg-background/90 px-3.5 py-2 text-base text-foreground shadow-xs transition-colors placeholder:text-muted-foreground/60 focus-visible:border-signal/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/20 sm:text-sm"
+                placeholder="you@example.com"
                 required
               />
             </div>
-            <div className="space-y-2">
-              <label htmlFor="password" className="text-sm font-medium leading-none text-foreground">Password</label>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="password"
+                className="text-xs font-semibold tracking-wide text-foreground uppercase"
+              >
+                Password
+              </label>
               <input
                 id="password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-11 w-full rounded-xl border border-input bg-background/90 px-3.5 py-2 text-base text-foreground shadow-xs transition-colors placeholder:text-muted-foreground/60 focus-visible:border-signal/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/20 sm:text-sm"
                 placeholder="Enter your password"
                 required
               />
             </div>
-            {errorMsg && <p className="text-sm text-red-500 text-center">{errorMsg}</p>}
+            {errorMsg && (
+              <p
+                role="alert"
+                className="rounded-xl border border-destructive/25 bg-destructive/10 px-3 py-2 text-center text-xs font-medium text-destructive"
+              >
+                {errorMsg}
+              </p>
+            )}
             <button
               type="submit"
-              className="inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+              className="mt-2 inline-flex h-11 w-full items-center justify-center rounded-xl bg-gradient-to-b from-signal to-signal/90 px-4 py-2.5 text-sm font-semibold text-signal-foreground shadow-md shadow-signal/25 ring-1 ring-white/15 transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50 active:scale-[0.98]"
             >
               Sign In
             </button>

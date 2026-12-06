@@ -5,10 +5,11 @@ import { meetingLink } from "@/lib/api";
 
 interface ShareButtonProps {
   meetingId: string;
+  compactOnMobile?: boolean;
   className?: string;
 }
 
-export function ShareButton({ meetingId, className }: ShareButtonProps) {
+export function ShareButton({ meetingId, compactOnMobile = false, className }: ShareButtonProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = useCallback(async () => {
@@ -30,11 +31,11 @@ export function ShareButton({ meetingId, className }: ShareButtonProps) {
 
   return (
     <button
-      id="share-meeting-btn"
+      type="button"
       onClick={handleCopy}
       aria-label="Copy shareable link"
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm font-medium",
+        "inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 py-1.5 text-xs font-medium shadow-xs sm:px-3 sm:text-sm",
         "text-foreground transition-all duration-150",
         "hover:border-signal/50 hover:bg-accent hover:text-signal",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
@@ -48,7 +49,16 @@ export function ShareButton({ meetingId, className }: ShareButtonProps) {
       ) : (
         <Link2 className="size-3.5 shrink-0" aria-hidden />
       )}
-      <span>{copied ? "Copied!" : "Share link"}</span>
+      {copied ? (
+        <span>Copied!</span>
+      ) : compactOnMobile ? (
+        <>
+          <span className="sm:hidden">Share</span>
+          <span className="hidden sm:inline">Share link</span>
+        </>
+      ) : (
+        <span>Share link</span>
+      )}
     </button>
   );
 }

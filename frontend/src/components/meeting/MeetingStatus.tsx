@@ -2,23 +2,20 @@ import { memo } from "react";
 import { cn } from "@/lib/utils";
 import type { MeetingStatus as MeetingStatusType } from "@/types/meeting";
 
-const STATUS_CONFIG: Record<
-  MeetingStatusType,
-  { label: string; dot: string; badge: string }
-> = {
+const STATUS_CONFIG: Record<MeetingStatusType, { label: string; dot: string; badge: string }> = {
   live: {
     label: "LIVE",
     dot: "bg-live animate-pulse-live",
-    badge: "bg-live/15 text-live border border-live/30",
+    badge: "bg-live/12 text-live border border-live/35 shadow-xs shadow-live/15",
   },
   waiting: {
-    label: "WAITING",
-    dot: "bg-muted-foreground/50",
-    badge: "bg-muted text-muted-foreground border border-border",
+    label: "READY",
+    dot: "bg-emerald-500",
+    badge: "bg-secondary/80 text-secondary-foreground border border-border/80",
   },
   ended: {
     label: "ENDED",
-    dot: "bg-muted-foreground/30",
+    dot: "bg-muted-foreground/40",
     badge: "bg-muted text-muted-foreground border border-border",
   },
 };

@@ -21,14 +21,16 @@ function ThemeIcon({ theme }: { theme: CaptionTheme }) {
 }
 
 /**
- * Shared controls for caption font size, Light/Dark/High-Contrast theme,
- * and Presentation / Full-screen Caption Mode.
+ * Unified toolbar for caption font size, Light/Dark/High-Contrast theme,
+ * and Presentation / Full-screen Caption Mode across mobile and desktop.
  */
 export const CaptionControls = memo(function CaptionControls({
   showFullscreen = false,
+  fullWidth = false,
   className,
 }: {
   showFullscreen?: boolean;
+  fullWidth?: boolean;
   className?: string;
 }) {
   const fontSize = useDisplayStore((s) => s.fontSize);
@@ -41,8 +43,10 @@ export const CaptionControls = memo(function CaptionControls({
   const setPresentationMode = useDisplayStore((s) => s.setPresentationMode);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
 
   useEffect(() => {
+    setCanFullscreen(Boolean(document.fullscreenEnabled));
     const onFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
@@ -76,12 +80,12 @@ export const CaptionControls = memo(function CaptionControls({
 
   return (
     <div
-      className={cn("flex items-center gap-1.5", className)}
+      className={cn("flex items-center gap-2", fullWidth && "w-full justify-between", className)}
       role="group"
       aria-label="Caption display controls"
     >
-      {/* Font Size A- / A+ */}
-      <div className="inline-flex items-center rounded-lg border border-border bg-background p-0.5">
+      {/* Font Size Stepper: A- | Label | A+ */}
+      <div className="inline-flex h-8 items-center overflow-hidden rounded-xl border border-border/80 bg-background/90 shadow-xs">
         <button
           type="button"
           onClick={decreaseFontSize}
@@ -89,15 +93,15 @@ export const CaptionControls = memo(function CaptionControls({
           title={`Decrease caption size (Current: ${FONT_SIZE_LABELS[fontSize]})`}
           aria-label="Decrease caption font size"
           className={cn(
-            "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-semibold text-foreground transition-colors",
-            "hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-40",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+            "inline-flex h-full min-w-[32px] items-center justify-center px-2 text-xs font-semibold text-foreground transition-colors",
+            "hover:bg-accent hover:text-accent-foreground active:bg-accent/80 disabled:pointer-events-none disabled:opacity-35",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal/50",
           )}
         >
           A-
         </button>
         <span
-          className="hidden px-1.5 font-mono text-[11px] text-muted-foreground sm:inline"
+          className="inline-flex h-full min-w-[56px] items-center justify-center border-x border-border/60 bg-muted/40 px-2 font-mono text-[11px] font-medium text-muted-foreground select-none"
           aria-live="polite"
         >
           {FONT_SIZE_LABELS[fontSize]}
@@ -109,85 +113,85 @@ export const CaptionControls = memo(function CaptionControls({
           title={`Increase caption size (Current: ${FONT_SIZE_LABELS[fontSize]})`}
           aria-label="Increase caption font size"
           className={cn(
-            "inline-flex h-7 items-center justify-center rounded-md px-2 text-xs font-semibold text-foreground transition-colors",
-            "hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-40",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+            "inline-flex h-full min-w-[32px] items-center justify-center px-2 text-xs font-semibold text-foreground transition-colors",
+            "hover:bg-accent hover:text-accent-foreground active:bg-accent/80 disabled:pointer-events-none disabled:opacity-35",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal/50",
           )}
         >
           A+
         </button>
       </div>
 
-      {/* Light / Dark / High-Contrast toggle */}
-      <button
-        type="button"
-        onClick={cycleTheme}
-        title={`${themeMeta.label} (click to switch)`}
-        aria-label={`Switch display theme (current: ${themeMeta.label})`}
-        className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors",
-          "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+      {/* Right group: Theme + Fullscreen + Present/Exit */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={cycleTheme}
+          title={`${themeMeta.label} (click to switch)`}
+          aria-label={`Switch display theme (current: ${themeMeta.label})`}
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors",
+            "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground active:scale-[0.98]",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+          )}
+        >
+          <ThemeIcon theme={theme} />
+          <span>{themeMeta.shortLabel}</span>
+        </button>
+
+        {showFullscreen && canFullscreen && (
+          <button
+            type="button"
+            onClick={toggleBrowserFullscreen}
+            title={isFullscreen ? "Exit browser fullscreen" : "Enter browser fullscreen"}
+            aria-label={isFullscreen ? "Exit browser fullscreen" : "Enter browser fullscreen"}
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors",
+              "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground active:scale-[0.98]",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+            )}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="size-3.5 shrink-0" aria-hidden />
+            ) : (
+              <Maximize2 className="size-3.5 shrink-0" aria-hidden />
+            )}
+            <span className="hidden sm:inline">{isFullscreen ? "Window" : "Fullscreen"}</span>
+          </button>
         )}
-      >
-        <ThemeIcon theme={theme} />
-        <span className="hidden md:inline">{themeMeta.shortLabel}</span>
-      </button>
 
-      {/* Browser Fullscreen button (shown inside presentation bar) */}
-      {showFullscreen && (
-        <button
-          type="button"
-          onClick={toggleBrowserFullscreen}
-          title={isFullscreen ? "Exit browser fullscreen" : "Enter browser fullscreen"}
-          aria-label={isFullscreen ? "Exit browser fullscreen" : "Enter browser fullscreen"}
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors",
-            "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
-          )}
-        >
-          {isFullscreen ? (
-            <Minimize2 className="size-3.5 shrink-0" aria-hidden />
-          ) : (
-            <Maximize2 className="size-3.5 shrink-0" aria-hidden />
-          )}
-          <span className="hidden sm:inline">{isFullscreen ? "Window" : "Fullscreen"}</span>
-        </button>
-      )}
-
-      {/* Presentation / Caption Mode toggle */}
-      {presentationMode ? (
-        <button
-          type="button"
-          onClick={handleExitPresentation}
-          title="Exit Caption / Presentation Mode (Esc)"
-          aria-label="Exit presentation mode"
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition-colors",
-            "hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
-          )}
-        >
-          <X className="size-3.5 shrink-0" aria-hidden />
-          <span>Exit</span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={togglePresentationMode}
-          title="Enter full-screen Caption / Presentation Mode"
-          aria-label="Enter caption presentation mode"
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors",
-            "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
-          )}
-        >
-          <Monitor className="size-3.5 shrink-0" aria-hidden />
-          <span className="hidden lg:inline">Present</span>
-        </button>
-      )}
+        {presentationMode ? (
+          <button
+            type="button"
+            onClick={handleExitPresentation}
+            title="Exit Caption / Presentation Mode (Esc)"
+            aria-label="Exit presentation mode"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 text-xs font-semibold text-foreground shadow-xs transition-colors",
+              "hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive active:scale-[0.98]",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+            )}
+          >
+            <X className="size-3.5 shrink-0" aria-hidden />
+            <span>Exit</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={togglePresentationMode}
+            title="Enter full-screen Caption / Presentation Mode"
+            aria-label="Enter caption presentation mode"
+            className={cn(
+              "inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-xs transition-colors",
+              "hover:border-signal/50 hover:bg-accent hover:text-accent-foreground active:scale-[0.98]",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal/50",
+            )}
+          >
+            <Monitor className="size-3.5 shrink-0 text-signal" aria-hidden />
+            <span>Present</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 });

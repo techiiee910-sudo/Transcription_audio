@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { createMeetingTransport, type Transport } from "@/lib/websocket";
+import { useDisplayStore } from "@/store/displayStore";
 import { useMeetingStore } from "@/store/meetingStore";
 import type { Participant } from "@/types/meeting";
 import type { ClientMessage } from "@/types/websocket";
@@ -20,7 +21,12 @@ export function useWebSocket(meetingId: string | null, participant: Participant 
       onState: (state) => useMeetingStore.getState().setConnection(state),
       onReconnect: () => {
         if (useMeetingStore.getState().isCapturing) {
-          transport.send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "live" });
+          transport.send({
+            type: WSEvent.STATUS_CHANGED,
+            meetingId,
+            status: "live",
+            language: useDisplayStore.getState().language,
+          });
         }
       },
       onMessage: (message) => {

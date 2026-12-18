@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { api } from "@/lib/api";
+import { useDisplayStore } from "@/store/displayStore";
 import { useMeetingStore } from "@/store/meetingStore";
 import type { Participant } from "@/types/meeting";
 import { WSEvent } from "@/types/websocket";
@@ -87,13 +88,15 @@ export function useMeeting(meetingId: string) {
   });
 
   const warmStream = useCallback(() => {
-    send({ type: WSEvent.WARM_STREAM, meetingId });
+    const language = useDisplayStore.getState().language;
+    send({ type: WSEvent.WARM_STREAM, meetingId, language });
   }, [meetingId, send]);
 
   const startConversation = useCallback(async () => {
     pendingChunksRef.current = [];
+    const language = useDisplayStore.getState().language;
     // Pre-warm Deepgram in parallel while getUserMedia + AudioWorklet initialize
-    send({ type: WSEvent.WARM_STREAM, meetingId });
+    send({ type: WSEvent.WARM_STREAM, meetingId, language });
     const success = await startMic();
     if (!success) {
       pendingChunksRef.current = [];
@@ -104,7 +107,7 @@ export function useMeeting(meetingId: string) {
     const store = useMeetingStore.getState();
     store.setCapturing(true);
     store.setStatus("live");
-    send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "live" });
+    send({ type: WSEvent.STATUS_CHANGED, meetingId, status: "live", language });
 
     if (pendingChunksRef.current.length > 0) {
       for (const item of pendingChunksRef.current) {

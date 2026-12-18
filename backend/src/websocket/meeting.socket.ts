@@ -12,6 +12,21 @@ const MAX_CONNECTING_AUDIO_CHUNKS = 500;
 const DEEPGRAM_KEEPALIVE_INTERVAL_MS = 4000;
 const PREWARM_IDLE_TIMEOUT_MS = 90_000;
 const WS_HEARTBEAT_INTERVAL_MS = 15_000;
+/** Keep short & medium pauses on the same line; start a new line only after a 5 s pause. */
+const LONG_PAUSE_FLUSH_MS = 5000;
+const DEFAULT_LANGUAGE = "en";
+const ALLOWED_LANGUAGES = new Set(["en", "en-IN", "en-US", "en-GB", "multi"]);
+
+function sanitizeLanguage(lang?: string): string {
+  return lang && ALLOWED_LANGUAGES.has(lang) ? lang : DEFAULT_LANGUAGE;
+}
+
+function appendTranscriptText(existing: string, incoming: string): string {
+  const next = incoming.trim();
+  if (!next) return existing;
+  if (!existing) return next;
+  return /^[,.;:!?]/.test(next) ? `${existing}${next}` : `${existing} ${next}`;
+}
 
 export class MeetingSocketHandler {
   private activeParticipants = new Map<WebSocket, { meetingId: string; participant: Participant }>();
@@ -47,6 +62,13 @@ export class MeetingSocketHandler {
 
   // WebSocket ping/pong liveness timers to detect dropped Wi-Fi sockets promptly
   private heartbeatTimers = new Map<WebSocket, NodeJS.Timeout>();
+
+  // Long-pause timers so small/medium pauses stay on the same line until a real pause
+  private longPauseTimers = new Map<WebSocket, NodeJS.Timeout>();
+
+  // Language selected per speaker WebSocket + active Deepgram stream language
+  private speakerLanguages = new Map<WebSocket, string>();
+  private streamLanguages = new Map<WebSocket, string>();
 
   constructor(
     private connectionManager: ConnectionManager,
@@ -144,6 +166,9 @@ export class MeetingSocketHandler {
 
       case WSEvent.WARM_STREAM: {
         const info = this.activeParticipants.get(ws);
+        if (message.language) {
+          this.speakerLanguages.set(ws, sanitizeLanguage(message.language));
+        }
         if (info && this.deepgram) {
           this.ensureDeepgramConnection(ws, info.meetingId, info.participant, this.liveSockets.has(ws));
         }
@@ -156,8 +181,12 @@ export class MeetingSocketHandler {
       }
 
       case WSEvent.STATUS_CHANGED: {
-        const { meetingId, status } = message;
+        const { meetingId, status, language } = message;
         console.log(`[socket] Meeting ${meetingId} status changed to: ${status}`);
+
+        if (language) {
+          this.speakerLanguages.set(ws, sanitizeLanguage(language));
+        }
 
         const info = this.activeParticipants.get(ws);
 
@@ -242,7 +271,32 @@ export class MeetingSocketHandler {
     });
   }
 
+  private clearLongPauseTimer(ws: WebSocket) {
+    const timer = this.longPauseTimers.get(ws);
+    if (timer) {
+      clearTimeout(timer);
+      this.longPauseTimers.delete(ws);
+    }
+  }
+
+  private scheduleLongPauseFlush(
+    ws: WebSocket,
+    meetingId: string,
+    participant: Participant,
+    resetExisting: boolean
+  ) {
+    if (!resetExisting && this.longPauseTimers.has(ws)) return;
+    this.clearLongPauseTimer(ws);
+
+    const timer = setTimeout(() => {
+      this.longPauseTimers.delete(ws);
+      this.flushSpeakerBuffer(ws, meetingId, participant);
+    }, LONG_PAUSE_FLUSH_MS);
+    this.longPauseTimers.set(ws, timer);
+  }
+
   private flushSpeakerBuffer(ws: WebSocket, meetingId: string, participant: Participant) {
+    this.clearLongPauseTimer(ws);
     const buffer = (this.speakerBuffers.get(ws) || "").trim();
     this.speakerBuffers.set(ws, "");
     this.lastInterimTexts.delete(ws);
@@ -293,10 +347,12 @@ export class MeetingSocketHandler {
       return;
     }
 
+    const requestedLanguage = this.speakerLanguages.get(ws) ?? DEFAULT_LANGUAGE;
     const existing = this.deepgramClients.get(ws);
+    const existingLanguage = this.streamLanguages.get(ws);
     const readyState = existing?.getReadyState();
-    // Reuse an already-open or connecting pre-warmed Deepgram socket immediately
-    if (existing && (readyState === 0 || readyState === 1)) {
+    // Reuse an already-open or connecting pre-warmed Deepgram socket immediately if language matches
+    if (existing && existingLanguage === requestedLanguage && (readyState === 0 || readyState === 1)) {
       if (isLive) {
         this.clearWarmIdleTimer(ws);
         console.log(`[transcription] Reusing pre-warmed Deepgram stream for ${participant.name} (state=${readyState})`);
@@ -313,18 +369,17 @@ export class MeetingSocketHandler {
     }
 
     console.log(
-      `[transcription] ${isLive ? "Starting" : "Pre-warming"} Deepgram stream for ${participant.name}`
+      `[transcription] ${isLive ? "Starting" : "Pre-warming"} Deepgram stream for ${participant.name} (lang=${requestedLanguage})`
     );
 
     const dgConnection = this.deepgram.listen.live({
       model: "nova-3",
-      language: "en",
+      language: requestedLanguage,
       smart_format: true,
-      no_delay: true,
       interim_results: true,
-      endpointing: 150,
-      utterance_end_ms: 1000,
-      filler_words: true,
+      endpointing: 800,
+      utterance_end_ms: 1500,
+      filler_words: false,
       punctuate: true,
       encoding: "linear16",
       sample_rate: 16000,
@@ -332,6 +387,7 @@ export class MeetingSocketHandler {
     });
 
     this.deepgramClients.set(ws, dgConnection);
+    this.streamLanguages.set(ws, requestedLanguage);
     this.lastAudioTimestamps.set(ws, Date.now());
 
     if (!isLive) {
@@ -375,29 +431,39 @@ export class MeetingSocketHandler {
       if (!transcript && !data.speech_final) return;
 
       if (data.is_final || data.speech_final) {
-        // Words are locked in by Deepgram. Append them to our running sentence.
         if (transcript) {
-          buffer = buffer ? `${buffer} ${transcript}` : transcript;
+          buffer = appendTranscriptText(buffer, transcript);
           this.speakerBuffers.set(ws, buffer);
         }
 
-        if (data.speech_final) {
-          // The speaker paused. Finalize the full stitched sentence.
+        const trimmedBuffer = buffer.trim();
+        if (!trimmedBuffer) return;
+
+        // Only split immediately on very long monologues at sentence boundaries;
+        // otherwise keep same line across small/medium pauses until LONG_PAUSE_FLUSH_MS.
+        const endsWithSentencePunctuation = /[.?!]["')\]]*$/.test(trimmedBuffer);
+        if (trimmedBuffer.length >= 450 && endsWithSentencePunctuation) {
           this.flushSpeakerBuffer(ws, meetingId, participant);
         } else {
-          // Sentence is still ongoing, update the UI with the locked words
-          this.emitInterim(ws, meetingId, participant, buffer);
+          this.emitInterim(ws, meetingId, participant, trimmedBuffer);
+          this.scheduleLongPauseFlush(ws, meetingId, participant, Boolean(transcript));
         }
       } else {
-        // Interim guess for the current words. Stitch it with our locked words for the UI.
-        const currentGuess = buffer ? `${buffer} ${transcript}` : transcript;
+        // Speaker is actively talking — cancel any pending pause flush and update same line
+        if (transcript) {
+          this.clearLongPauseTimer(ws);
+        }
+        const currentGuess = appendTranscriptText(buffer, transcript);
         this.emitInterim(ws, meetingId, participant, currentGuess);
       }
     });
 
     dgConnection.on(LiveTranscriptionEvents.UtteranceEnd, () => {
       if (this.deepgramClients.get(ws) !== dgConnection) return;
-      this.flushSpeakerBuffer(ws, meetingId, participant);
+      const buffer = (this.speakerBuffers.get(ws) || "").trim();
+      if (buffer) {
+        this.scheduleLongPauseFlush(ws, meetingId, participant, false);
+      }
     });
 
     dgConnection.on(LiveTranscriptionEvents.Error, (err) => {
@@ -458,6 +524,7 @@ export class MeetingSocketHandler {
   }
 
   private stopTranscription(ws: WebSocket) {
+    this.clearLongPauseTimer(ws);
     this.clearWarmIdleTimer(ws);
     this.liveSockets.delete(ws);
 
@@ -484,6 +551,7 @@ export class MeetingSocketHandler {
         /* ignore close errors */
       }
       this.deepgramClients.delete(ws);
+      this.streamLanguages.delete(ws);
       this.speakerBuffers.delete(ws);
       this.lastInterimTexts.delete(ws);
       this.audioChunkBuffers.delete(ws);
@@ -514,6 +582,7 @@ export class MeetingSocketHandler {
     // Leave connection room
     this.connectionManager.leaveRoom(ws);
     this.activeParticipants.delete(ws);
+    this.speakerLanguages.delete(ws);
 
     // Update meeting roster
     const roster = this.meetingManager.removeParticipant(meetingId, participant.id);

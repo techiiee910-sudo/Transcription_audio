@@ -1,8 +1,8 @@
 /** Microphone capture + 16 kHz mono PCM conversion. No transcription logic lives here. */
 
 export const TARGET_SAMPLE_RATE = 16000;
-/** 256 samples @ 16 kHz = 16 ms per chunk for instant voice-to-text streaming. */
-export const TARGET_CHUNK_SAMPLES = 256;
+/** 320 samples @ 16 kHz = 20 ms per chunk (Deepgram optimal low-latency frame size). */
+export const TARGET_CHUNK_SAMPLES = 320;
 const LEVEL_EMIT_INTERVAL_MS = 50;
 
 export interface AudioCaptureHandlers {
@@ -13,10 +13,10 @@ export interface AudioCaptureHandlers {
 
 /**
  * Downsamples Float32 audio from `inputRate` to `TARGET_SAMPLE_RATE` (16 kHz)
- * using linear/box averaging and encodes it as little-endian 16-bit PCM.
+ * using linear interpolation to avoid phase jitter and encodes as 16-bit PCM.
  */
 export function downsampleTo16BitPCM(input: Float32Array, inputRate: number): ArrayBuffer {
-  if (inputRate === TARGET_SAMPLE_RATE || inputRate <= 0) {
+  if (inputRate === TARGET_SAMPLE_RATE || inputRate <= 0 || input.length === 0) {
     return floatTo16BitPCM(input);
   }
 
@@ -25,21 +25,15 @@ export function downsampleTo16BitPCM(input: Float32Array, inputRate: number): Ar
   const buffer = new ArrayBuffer(outputLength * 2);
   const view = new DataView(buffer);
 
-  let offsetResult = 0;
-  let offsetBuffer = 0;
-  while (offsetResult < outputLength) {
-    const nextOffsetBuffer = Math.min(input.length, Math.round((offsetResult + 1) * ratio));
-    let accum = 0;
-    let count = 0;
-    for (let i = offsetBuffer; i < nextOffsetBuffer; i++) {
-      accum += input[i]!;
-      count++;
-    }
-    const sample = count > 0 ? accum / count : input[Math.min(offsetBuffer, input.length - 1)]!;
+  for (let i = 0; i < outputLength; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const s0 = input[idx] ?? 0;
+    const s1 = input[Math.min(idx + 1, input.length - 1)] ?? s0;
+    const sample = s0 + (s1 - s0) * frac;
     const clamped = Math.max(-1, Math.min(1, sample));
-    view.setInt16(offsetResult * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-    offsetResult++;
-    offsetBuffer = nextOffsetBuffer;
+    view.setInt16(i * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
   }
 
   return buffer;
@@ -67,22 +61,23 @@ class PCMCaptureProcessor extends AudioWorkletProcessor {
     super();
     const opts = (options && options.processorOptions) || {};
     this.targetRate = opts.targetSampleRate || 16000;
-    this.chunkSamples = opts.chunkSamples || 512;
+    this.chunkSamples = opts.chunkSamples || 320;
     this.inputRate = sampleRate;
     this.outBuffer = new Int16Array(this.chunkSamples);
     this.outIndex = 0;
-    this.phase = 0;
-    this.accum = 0;
-    this.accumCount = 0;
+    this.pos = 0;
+    this.prevSample = 0;
   }
 
   process(inputs) {
     const input = inputs[0];
     if (!input || !input[0]) return true;
     const channel = input[0];
+    const len = channel.length;
+    if (len === 0) return true;
 
     if (this.inputRate === this.targetRate) {
-      for (let i = 0; i < channel.length; i++) {
+      for (let i = 0; i < len; i++) {
         const s = Math.max(-1, Math.min(1, channel[i]));
         this.outBuffer[this.outIndex++] = s < 0 ? s * 0x8000 : s * 0x7fff;
         if (this.outIndex === this.chunkSamples) {
@@ -91,22 +86,23 @@ class PCMCaptureProcessor extends AudioWorkletProcessor {
       }
     } else {
       const ratio = this.inputRate / this.targetRate;
-      for (let i = 0; i < channel.length; i++) {
-        this.accum += channel[i];
-        this.accumCount++;
-        this.phase += 1;
-        if (this.phase >= ratio) {
-          this.phase -= ratio;
-          const avg = this.accum / this.accumCount;
-          this.accum = 0;
-          this.accumCount = 0;
-          const s = Math.max(-1, Math.min(1, avg));
-          this.outBuffer[this.outIndex++] = s < 0 ? s * 0x8000 : s * 0x7fff;
-          if (this.outIndex === this.chunkSamples) {
-            this.flush();
-          }
+      while (this.pos < len) {
+        const idx = Math.floor(this.pos);
+        const frac = this.pos - idx;
+        const s0 = idx < 0 ? this.prevSample : channel[idx];
+        const nextIdx = idx + 1;
+        if (nextIdx >= len) break;
+        const s1 = channel[nextIdx];
+        const interp = s0 + (s1 - s0) * frac;
+        const s = Math.max(-1, Math.min(1, interp));
+        this.outBuffer[this.outIndex++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        if (this.outIndex === this.chunkSamples) {
+          this.flush();
         }
+        this.pos += ratio;
       }
+      this.prevSample = channel[len - 1];
+      this.pos -= len;
     }
     return true;
   }

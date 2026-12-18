@@ -1,7 +1,8 @@
 import { memo, useState, useCallback } from "react";
-import { Mic, MicOff, Square, Check, RotateCcw } from "lucide-react";
+import { Mic, MicOff, Square, Check, RotateCcw, Globe } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/Loading";
+import { SPEECH_LANGUAGES, useDisplayStore, type SpeechLanguage } from "@/store/displayStore";
 
 interface MicControlsProps {
   isHost: boolean;
@@ -38,6 +39,19 @@ export const MicControls = memo(function MicControls({
   const canInteract = !isConnecting && status !== "ended";
 
   const [justCleared, setJustCleared] = useState(false);
+  const language = useDisplayStore((s) => s.language);
+  const setLanguage = useDisplayStore((s) => s.setLanguage);
+
+  const handleLanguageChange = useCallback(
+    (e: React.ChangeEvent<HTMLSelectElement>) => {
+      const next = e.target.value as SpeechLanguage;
+      setLanguage(next);
+      if (!isCapturing) {
+        onWarm?.();
+      }
+    },
+    [isCapturing, onWarm, setLanguage],
+  );
 
   const handleClear = useCallback(() => {
     onClear();
@@ -74,7 +88,7 @@ export const MicControls = memo(function MicControls({
         </p>
       )}
 
-      <div className="pointer-events-auto flex w-full flex-col-reverse items-center justify-between gap-3 rounded-t-2xl border-t border-border/80 bg-card/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-12px_36px_-16px_rgba(0,0,0,0.14)] ring-1 ring-inset ring-white/25 backdrop-blur-2xl sm:max-w-2xl sm:flex-row sm:gap-4 sm:rounded-2xl sm:border sm:px-5 sm:py-3 sm:shadow-lift dark:ring-white/10">
+      <div className="pointer-events-auto flex w-full flex-col-reverse items-center justify-between gap-2.5 rounded-t-2xl border-t border-border/80 bg-card/90 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-12px_36px_-16px_rgba(0,0,0,0.14)] ring-1 ring-inset ring-white/25 backdrop-blur-2xl sm:max-w-3xl sm:flex-row sm:gap-4 sm:rounded-2xl sm:border sm:px-5 sm:py-3 sm:shadow-lift dark:ring-white/10">
         {/* Dynamic Studio Voice Visualizer */}
         <div
           className="hidden h-8 items-center gap-1 sm:flex"
@@ -170,19 +184,43 @@ export const MicControls = memo(function MicControls({
           </button>
         </div>
 
-        {/* Recording state indicator (spacer on right) */}
-        <div className="hidden w-[92px] items-center justify-end gap-1.5 text-xs font-medium text-muted-foreground sm:flex">
-          {isCapturing ? (
-            <>
-              <span className="animate-pulse-live inline-block size-2 rounded-full bg-live" />
-              <span className="text-foreground/90">Recording</span>
-            </>
-          ) : (
-            <>
-              <MicOff className="size-3.5" aria-hidden />
-              <span>Paused</span>
-            </>
-          )}
+        {/* Language selector + Recording state indicator */}
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+          <label className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-background/90 px-2.5 text-xs font-medium text-foreground shadow-xs">
+            <Globe className="size-3.5 shrink-0 text-signal" aria-hidden />
+            <select
+              aria-label="Speech recognition language"
+              value={language}
+              onChange={handleLanguageChange}
+              disabled={isCapturing}
+              title={
+                isCapturing
+                  ? "Pause recording to switch language"
+                  : "Select spoken language / accent"
+              }
+              className="cursor-pointer bg-transparent pr-1 text-xs font-medium text-foreground outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {SPEECH_LANGUAGES.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-card text-foreground">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="flex items-center justify-end gap-1.5 text-xs font-medium text-muted-foreground sm:min-w-[82px]">
+            {isCapturing ? (
+              <>
+                <span className="animate-pulse-live inline-block size-2 rounded-full bg-live" />
+                <span className="text-foreground/90">Recording</span>
+              </>
+            ) : (
+              <>
+                <MicOff className="size-3.5" aria-hidden />
+                <span>Paused</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </footer>

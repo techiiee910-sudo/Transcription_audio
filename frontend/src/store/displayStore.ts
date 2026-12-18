@@ -2,6 +2,15 @@ import { create } from "zustand";
 
 export type CaptionFontSize = "md" | "lg" | "xl" | "2xl";
 export type CaptionTheme = "light" | "dark" | "high-contrast";
+export type SpeechLanguage = "en" | "en-IN" | "en-US" | "en-GB" | "multi";
+
+export const SPEECH_LANGUAGES: Array<{ value: SpeechLanguage; label: string }> = [
+  { value: "en", label: "English" },
+  { value: "en-IN", label: "English (India)" },
+  { value: "en-US", label: "English (US)" },
+  { value: "en-GB", label: "English (UK)" },
+  { value: "multi", label: "Auto / Multi" },
+];
 
 export const FONT_SIZE_ORDER: CaptionFontSize[] = ["md", "lg", "xl", "2xl"];
 
@@ -31,15 +40,18 @@ const STORAGE_KEY = "stt:display";
 interface PersistedDisplay {
   fontSize: CaptionFontSize;
   theme: CaptionTheme;
+  language: SpeechLanguage;
 }
+
+const VALID_LANGUAGES: SpeechLanguage[] = ["en", "en-IN", "en-US", "en-GB", "multi"];
 
 function loadPreferences(): PersistedDisplay {
   if (typeof window === "undefined") {
-    return { fontSize: "md", theme: "light" };
+    return { fontSize: "md", theme: "light", language: "en" };
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { fontSize: "md", theme: "light" };
+    if (!raw) return { fontSize: "md", theme: "light", language: "en" };
     const parsed = JSON.parse(raw) as Partial<PersistedDisplay>;
     const fontSize = FONT_SIZE_ORDER.includes(parsed.fontSize as CaptionFontSize)
       ? (parsed.fontSize as CaptionFontSize)
@@ -48,9 +60,12 @@ function loadPreferences(): PersistedDisplay {
       parsed.theme === "light" || parsed.theme === "dark" || parsed.theme === "high-contrast"
         ? parsed.theme
         : "light";
-    return { fontSize, theme };
+    const language = VALID_LANGUAGES.includes(parsed.language as SpeechLanguage)
+      ? (parsed.language as SpeechLanguage)
+      : "en";
+    return { fontSize, theme, language };
   } catch {
-    return { fontSize: "md", theme: "light" };
+    return { fontSize: "md", theme: "light", language: "en" };
   }
 }
 
@@ -67,6 +82,7 @@ interface DisplayState {
   fontSize: CaptionFontSize;
   fontSizeBeforePresent: CaptionFontSize | null;
   theme: CaptionTheme;
+  language: SpeechLanguage;
   presentationMode: boolean;
   hydrated: boolean;
 
@@ -76,6 +92,7 @@ interface DisplayState {
   decreaseFontSize: () => void;
   setTheme: (theme: CaptionTheme) => void;
   cycleTheme: () => void;
+  setLanguage: (language: SpeechLanguage) => void;
   setPresentationMode: (enabled: boolean) => void;
   togglePresentationMode: () => void;
 }
@@ -86,6 +103,7 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
   fontSize: "md",
   fontSizeBeforePresent: null,
   theme: "light",
+  language: "en",
   presentationMode: false,
   hydrated: false,
 
@@ -98,7 +116,7 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
   setFontSize: (fontSize) => {
     // Only persist to normal preferences when not temporarily overriding in Presentation Mode
     if (!get().presentationMode) {
-      savePreferences({ fontSize, theme: get().theme });
+      savePreferences({ fontSize, theme: get().theme, language: get().language });
     }
     set({ fontSize });
   },
@@ -117,7 +135,7 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
 
   setTheme: (theme) => {
     const normalFont = get().fontSizeBeforePresent ?? get().fontSize;
-    savePreferences({ fontSize: normalFont, theme });
+    savePreferences({ fontSize: normalFont, theme, language: get().language });
     set({ theme });
   },
 
@@ -125,6 +143,12 @@ export const useDisplayStore = create<DisplayState>((set, get) => ({
     const idx = THEME_ORDER.indexOf(get().theme);
     const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length]!;
     get().setTheme(next);
+  },
+
+  setLanguage: (language) => {
+    const normalFont = get().fontSizeBeforePresent ?? get().fontSize;
+    savePreferences({ fontSize: normalFont, theme: get().theme, language });
+    set({ language });
   },
 
   setPresentationMode: (enabled) => {
